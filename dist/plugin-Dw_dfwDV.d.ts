@@ -1,4 +1,4 @@
-import { App, Component, PropType, Raw, Ref } from "vue";
+import { App, Component, PropType, Raw, Ref, SlotsType } from "vue";
 import { Router } from "vue-router";
 import * as Y from "yjs";
 type LogLevel = number;
@@ -65,6 +65,14 @@ interface LoggerContextInterface {
   setDebug: (debug: boolean) => void;
   setLogLevel: (level?: LogLevel) => void;
   setFactory: (factory: (name?: string) => LoggerInterface) => void;
+}
+declare global {
+  interface Window {
+    /** Turn zeed logging on (`localStorage.zeed = filter`) and reload the page. */
+    don?: (filter?: string, level?: string) => void;
+    /** Turn zeed logging off and reload the page. */
+    doff?: () => void;
+  }
 }
 declare function useStringHashPool(): {
   hash: (s: string) => number;
@@ -631,9 +639,6 @@ interface TypeMeta {
   envPrivate?: boolean;
   envSkip?: boolean;
 }
-declare namespace z_collection_d_exports {
-  export { any, array, boolean, double, stringLiterals as enum, float, func, Infer as infer, int, literal, none, number, object, real, record, rpc, string, tuple, Type as type, union };
-}
 /** A named media stream of a peer, see `stream-names` */
 interface PeerStream {
   name: string;
@@ -690,6 +695,13 @@ interface TrackStats {
   route?: ConnectionRoute;
   /** Through a media server (LiveKit): `route` is the way to the server, not to the peer */
   sfu?: boolean;
+  /**
+   * Received audio: about how long its sound takes from the sender to the
+   * playout here, ms - half the round trip of the connection plus the
+   * average time in the jitter buffer. Through a media server only the own
+   * leg to it is known (`sfu`).
+   */
+  latencyMs?: number;
 }
 /**
  * The path a direct connection takes: `local` both ends on the same network,
@@ -716,6 +728,12 @@ interface RoomVisitor extends Emitter<RoomVisitorEvents> {
   readonly peerId: string;
   /** Shall we initiate connections? */
   readonly initiator: boolean;
+  /**
+   * Connected through a media server (LiveKit), not directly: there are no
+   * `RTCDataChannel`s (`createDataChannel` returns `undefined`), data goes
+   * over `getDataChannel`. Absent for direct connections.
+   */
+  readonly sfu?: boolean;
   /** Close it all */
   close: () => Promise<void>;
   /** WebRTC negotiation channel */
@@ -744,8 +762,9 @@ interface RoomVisitor extends Emitter<RoomVisitorEvents> {
   setSendParameters?: (name: string, kind: 'audio' | 'video', params: SendParameters | null) => Promise<void>;
   /**
    * Six emoji both participants can compare out loud: equal on both ends
-   * unless someone sits between the two browsers. `undefined` while not
-   * connected, or for transports without a direct connection (LiveKit).
+   * unless someone sits between the two browsers. Direct connections derive
+   * it from the certificates, LiveKit from the public keys of its key
+   * exchange. `undefined` while not connected.
    */
   getSafetyCode?: () => Promise<string[] | undefined>;
   /**
@@ -763,28 +782,47 @@ interface RoomVisitor extends Emitter<RoomVisitorEvents> {
 }
 /** Admission state of the local participant */
 type RoomState = 'admin' | 'pending' | 'rejected' | 'accepted' | 'error';
+/**
+ * Why the peers inside a room refused us (`RoomState` `rejected`), if they
+ * said: `outdated` - our version is too old for them, `clock` - our join
+ * message was out of their time window (a device clock is off). Only told
+ * to a joiner whose message decrypted, i.e. who knows the room secret.
+ */
+type RoomRejectReason = 'outdated' | 'clock';
 /** Events of a `Room`: `room.on('roomVisitorReady', visitor => ...)` */
 interface RoomEvents {
   /** Joined the room on the server */
   roomDidJoin: () => void;
-  /** State of room changed */
-  roomStateUpdate: (state: RoomState) => void;
+  /** State of room changed, with the reason if the peers refused us */
+  roomStateUpdate: (state: RoomState, reason?: RoomRejectReason) => void;
   /** A remote peer is connected and ready to receive data */
   roomVisitorReady: (visitor: RoomVisitor) => void;
   /** Removed remote visitor */
   roomVisitorLeaves: (visitor: RoomVisitor) => void;
   /** Properties changed like streams */
   roomVisitorUpdate: (visitor: RoomVisitor) => void;
+  /**
+   * A peer of an older protocol version is in the room or tried to join:
+   * it is not connected (it has to reload or update).
+   */
+  roomPeerOutdated: (peerId: string) => void;
+  /**
+   * We refused a peer's join because its message was outside the time
+   * window: `offsetMs` is how far its clock is ahead of ours (negative:
+   * behind). Whose clock is off, ours or its, tells `serverClockOffset`.
+   */
+  roomPeerClockOff: (peerId: string, offsetMs: number) => void;
 }
 /**
  * How peers find each other: `server` through the signaling server
- * (room-safe), `direct` without any server (the optional `direct` plugin).
+ * (room), `direct` without any server (the optional `direct` plugin).
  */
 type RoomSignaling = 'server' | 'direct';
 /**
  * What a room is meant for, chosen by whoever creates the link and carried in
  * its fragment (`parseRoomFragment`): `video` (default) is a call - camera
- * and microphone start as each participant last chose in the lobby -, `chat`
+ * and microphone start as each participant last switched them in this room,
+ * else as last chosen in the lobby -, `chat`
  * is text only: no permission is asked, there is no lobby and no media.
  */
 type RoomMode = 'video' | 'chat';
@@ -793,7 +831,11 @@ interface RoomEnterOptions {
   signaling?: RoomSignaling;
   /** Default `video` */
   mode?: RoomMode;
-  /** Our peer id, if chosen elsewhere: by the inviting peer (direct mode), or the one we had before an update reload */
+  /**
+   * The peer id we had before an update reload. Peer ids are derived from the
+   * participant's key (self-certifying), so this only resumes the id if this
+   * tab still holds that key; otherwise the room starts with a new one.
+   */
   peerId?: string;
 }
 /** The room the local participant is in (`state.room`), an emitter of `RoomEvents` */
@@ -802,11 +844,21 @@ interface Room extends Emitter<RoomEvents> {
   readonly name: string;
   /** Room password, part of the end-to-end key. Never send it anywhere */
   secret: string;
-  /** Our own peer id, chosen by us for the whole room session. */
+  /**
+   * Our own peer id for the whole room session, derived from the key of this
+   * tab (`peerIdFromPublicKey`): whoever signs with that key is this peer.
+   */
   readonly peerLocalId?: string;
   /**
+   * Sign `entry` in `scope` with the key of this participant (the one its
+   * peer id is derived from), see `signEntry` in the SDK. Plugins use
+   * `SyncedObject.signEntry`/`signValue` instead, which build the scope.
+   * Optional: missing in Briefing before 2026-10-30.
+   */
+  signEntry?: (scope: string, entry: Record<string, unknown>) => Promise<string>;
+  /**
    * The opaque id the server knows this room by, derived from name and
-   * secret (by the `room-safe` plugin). Set once joined. Plugins that
+   * secret (by the `room` plugin). Set once joined. Plugins that
    * address the room on the server use this, never the name.
    */
   readonly serverId?: string;
@@ -831,9 +883,9 @@ interface Room extends Emitter<RoomEvents> {
   /**
    * Drop a peer and refuse it for the rest of this room session: its
    * connection is closed, its join verifications fail, its key exchange
-   * messages are ignored. Peer ids are chosen by the clients, so this only
-   * holds against the same id - a new secret (`rotateSecret`) is what keeps
-   * the person out. Optional: used by the `moderation` plugin.
+   * messages are ignored. Peer ids are derived from a key each tab makes,
+   * so this only holds against that tab - a new secret (`rotateSecret`) is
+   * what keeps the person out. Optional: used by the `moderation` plugin.
    */
   denyPeer?: (peerId: string) => void | Promise<void>;
   /**
@@ -850,7 +902,39 @@ interface Room extends Emitter<RoomEvents> {
    * receivers simply do not play it. Used by the `moderation` plugin.
    */
   ignoreAudioOf?: (peerId: string, ignore: boolean) => void;
+  /**
+   * One packet to every participant at once, where the transport has a
+   * media server that forwards it (LiveKit), instead of one per peer.
+   * Plugins do not use it directly: they opt in per data channel with
+   * `openDataChannel(room, { name, broadcast: true })`. Optional.
+   */
+  broadcast?: RoomBroadcast;
   dispose: UseDispose;
+}
+/**
+ * Sending one packet to everybody through a media server, see
+ * `Room.broadcast`. End-to-end encrypted with a key of the sender that the
+ * other participants hold (derived from its media sender key): the server
+ * forwards ciphertext only. Unlike pairwise data, every receiver could seal
+ * a packet under that key too - only the server, together with one of them,
+ * could pass it off as the sender's. Whoever needs more signs the content
+ * (`PeerDataChannelOptions.broadcast`).
+ */
+interface RoomBroadcast {
+  /** Whether `send` reaches everybody with one packet right now (it may change during the session) */
+  available: () => boolean;
+  /**
+   * Sends `data` (any size, split as needed) to every participant under
+   * `topic`. Resolves `false` if it could not be sent (not available, not
+   * connected).
+   */
+  send: (topic: string, data: Uint8Array) => Promise<boolean>;
+  /**
+   * Packets of `topic` from other participants, decrypted, in the order
+   * each one sent them. Packets sealed before we could hold the sender's
+   * key (sent before we joined) are dropped.
+   */
+  on: (topic: string, fn: (peerId: string, data: Uint8Array) => void) => DisposerFunction;
 }
 interface RoomTraffic {
   bytesSent: number;
@@ -880,18 +964,48 @@ interface PeerDataChannel {
   emitter: Emitter<PeerDataChannelEvents>;
   /** Sends one frame; `false` if there is no open channel to the visitor (the frame is dropped) */
   send: (visitor: RoomVisitor, frame: Uint8Array) => Promise<boolean>;
-  /** Sends one frame to every visitor with an open channel */
+  /**
+   * Sends one frame to every visitor with an open channel. With `broadcast`
+   * on and a media server carrying the call, one packet for all.
+   */
   sendAll: (frame: Uint8Array) => Promise<void>;
+  /**
+   * Whether `sendAll` goes out as one packet for everybody right now (opted
+   * in with `broadcast` and the call runs through a media server). Then
+   * every participant receives what `sendAll` sends, not only those who
+   * asked - e.g. `setupFileTransport` serves a range once for all.
+   * Optional: missing in Briefing before 2026-10-31.
+   */
+  broadcasting?: () => boolean;
   /** Visitors with an open channel */
   visitors: () => RoomVisitor[];
   /** The peer broke the protocol: drop the channel to it */
   closeVisitor: (visitor: RoomVisitor, reason: string, err?: unknown) => void;
   dispose: UseDisposeWithUtils;
 }
-/** Opens a `PeerDataChannel` in `room`; `name` (the plugin name) keeps channels of plugins apart */
-type OpenPeerDataChannel = (room: Room, opt: {
+interface PeerDataChannelOptions {
+  /** The plugin name: keeps channels of plugins apart */
   name: string;
-}) => PeerDataChannel;
+  /**
+   * Opt-in: when the call runs through a media server (LiveKit), `sendAll`
+   * sends one packet that the server hands to everybody, instead of one per
+   * participant. Worth it for what everybody needs anyway - realtime state
+   * like a pointer, or the same file for all (photos shown on the stage, a
+   * video watched together). Not for what only some want: everybody
+   * downloads every broadcast. `send` to one visitor stays pairwise.
+   *
+   * `sign` (default `true`): every broadcast frame carries the sender's
+   * signature (its peer key), checked by the receivers. Without it a
+   * receiver could, together with the media server, pass off a frame as
+   * another participant's. Switch it off only for fleeting high-rate
+   * frames whose forgery does no harm (pointer positions, reactions).
+   */
+  broadcast?: boolean | {
+    sign?: boolean;
+  };
+}
+/** Opens a `PeerDataChannel` in `room`, see `PeerDataChannelOptions` */
+type OpenPeerDataChannel = (room: Room, opt: PeerDataChannelOptions) => PeerDataChannel;
 declare global {
   interface AppState {
     /**
@@ -921,6 +1035,11 @@ interface VideoView {
   sourceHeight?: number;
   /** `cover` crops to fill the box, `contain` letterboxes */
   fit?: 'cover' | 'contain';
+  /**
+   * Shown outside the page, e.g. in a picture-in-picture window: still seen
+   * while the page itself is hidden
+   */
+  detached?: boolean;
 }
 declare global {
   /**
@@ -1032,6 +1151,29 @@ interface MediaManager {
    * same function again applies it anew (e.g. after its options changed).
    */
   setVideoProcessor?: (processor?: VideoProcessor) => Promise<void>;
+  /**
+   * A second track of the microphone in use, without the browser's
+   * processing (no echo cancellation, noise suppression or automatic gain),
+   * e.g. for a lossless recording with headphones. The caller stops it.
+   * `undefined` where that is not possible - on iPhone and iPad a second
+   * microphone stream would silence the call's.
+   */
+  openUnprocessedAudio?: () => Promise<MediaStreamTrack | undefined>;
+  /**
+   * Send the call's own microphone without the browser's processing (and
+   * without noise suppression) while `on`, e.g. for a lossless recording
+   * where a second stream is not possible (iPhone, iPad). Everybody hears
+   * it so: meant for headphones. The microphone is opened again, same
+   * device, same mute state.
+   */
+  setAudioUnprocessed?: (on: boolean) => Promise<void>;
+  /**
+   * Silence the call's own playback (every `<audio>` of the room) while
+   * `muted`, e.g. while a plugin routes the others' sound elsewhere (to a
+   * studio program). The elements keep playing silently, so their tracks
+   * stay live for Web Audio. Not stored, off again after a reload.
+   */
+  setPlaybackMuted?: (muted: boolean) => void;
 }
 /**
  * Where a camera points: `user` at the person (front camera, webcam),
@@ -1062,6 +1204,8 @@ interface MediaState {
   readonly stream?: Raw<MediaStream>;
   readonly manager?: Raw<MediaManager>;
   readonly access?: 'ok' | 'not-allowed' | 'not-available' | 'error';
+  /** The call's own playback is silenced, see `MediaManager.setPlaybackMuted` */
+  readonly playbackMuted?: boolean;
 }
 /**
  * Roles in a moderated room (plugin `moderation`). `moderator`: holds the
@@ -1145,6 +1289,24 @@ declare global {
     moderation?: ModerationApi;
   }
 }
+/** What a participant currently sends; `false` = switched off or no device at all */
+interface PeopleMedia {
+  audio: boolean;
+  video: boolean;
+}
+/**
+ * The participants as others see them (`state.people`, set by the plugin
+ * `users` while in a room): name, picture and what they send, by peer id.
+ * The own peer id (`state.room.peerLocalId`) works too.
+ */
+interface PeopleApi {
+  /** Display name, unset while unnamed or not known yet */
+  nameOf: (peerId?: string) => string | undefined;
+  /** Profile picture as a checked, small `data:image/...` URL, safe for `src` */
+  iconOf: (peerId?: string) => string | undefined;
+  /** Microphone and camera as the peer reported them, `undefined` while unknown */
+  mediaOf: (peerId?: string) => PeopleMedia | undefined;
+}
 /**
  * Base class of every plugin. A host (Briefing, ...) narrows `Context` to the
  * context object its plugins receive in `setup()`.
@@ -1209,6 +1371,7 @@ interface BriefingTypeMetaExtensions {
   multiline?: boolean;
   hide?: boolean;
   color?: boolean;
+  secret?: boolean;
 }
 declare function pluginTypeMeta<T extends BriefingTypeMetaExtensions>(meta: T): T;
 interface TypeMeta extends BriefingTypeMetaExtensions {}
@@ -1292,6 +1455,43 @@ interface AppShortcut {
    * they win over the general meaning of the key.
    */
   priority?: number;
+  /**
+   * `presentation`: the key goes to the active presentation document
+   * (`AppState.keyTarget`) and runs only while that belongs to this plugin
+   * and is `ready()`. Several plugins may then use the same keys (paging
+   * slides, photos and decks with the arrows) without conflict: only one
+   * document is active at a time. Keep a `when` doing the same check for
+   * Briefing before 2026-11-28, which ignores `scope`.
+   */
+  scope?: 'presentation';
+}
+/**
+ * The presentation document that keys of `scope: 'presentation'` go to:
+ * the last one clicked, focused or opened, across all plugins. A document
+ * component sets `AppState.keyTarget` to its own on mount, `pointerdown` and
+ * `focusin` (wrapped in `markRaw`), and clears it on unmount if it is still
+ * its own.
+ *
+ * @example
+ * ```ts
+ * const keyTarget: AppKeyTarget = markRaw({ plugin: pluginName, docId, ready: () => loaded.value, go: doCommand })
+ * const doMarkActive = () => app.state.keyTarget = keyTarget
+ * onMounted(doMarkActive)
+ * onBeforeUnmount(() => {
+ *   if (app.state.keyTarget === keyTarget)
+ *     app.state.keyTarget = undefined
+ * })
+ * ```
+ */
+interface AppKeyTarget {
+  /** Name of the plugin whose document it is */
+  plugin: string;
+  /** The document (`docId` prop of the component) */
+  docId: string;
+  /** It shows something the keys can act on (a file is loaded) */
+  ready: () => boolean;
+  /** Run a command of the plugin's shortcuts (`next`, `prev`, ...) */
+  go: (command: string) => void;
 }
 /** A registered shortcut, as kept in `AppGlobalContext.shortcuts` */
 interface AppShortcutEntry extends AppShortcut {
@@ -1299,6 +1499,27 @@ interface AppShortcutEntry extends AppShortcut {
   keys: string[];
   /** Name of the plugin that added it */
   pluginName: string;
+}
+/** Shortcuts as offered to menus (plugin `shortcuts`) */
+interface AppShortcutsApi {
+  /**
+   * The key shown after a menu entry doing the same as shortcut `id`: the
+   * shortest of its keys in effect (own bindings and `singleKeys` respected),
+   * in binding notation - the menu formats it (`OuiMenuItem.shortcut`).
+   * `undefined` when it has none, does not apply right now
+   * (`when`) or the device has no keyboard to speak of (touch only).
+   */
+  keyFor: (id: string) => string | undefined;
+  /** `keyFor(id)` formatted for the platform (`⇧⌘M` / `Ctrl+Shift+M`), for tooltips */
+  labelFor: (id: string) => string | undefined;
+}
+declare global {
+  interface AppState {
+    /** Set while the plugin `shortcuts` is active */
+    shortcuts?: AppShortcutsApi;
+    /** The presentation document keys of `scope: 'presentation'` go to, see `AppKeyTarget` */
+    keyTarget?: AppKeyTarget;
+  }
 }
 /**
  * Files a stage document type shows (`AppComponent.files`, placement
@@ -1320,12 +1541,68 @@ interface AppDocumentFiles {
    * the component's `title`
    */
   action?: string;
+  /**
+   * How well this document type suits the file, read from its content
+   * (e.g. a Markdown deck vs. a plain note): asked when several document
+   * types take the file, the clearly best rated one is offered as the
+   * suggestion. Higher is better; missing, failing or `0` says nothing.
+   */
+  rate?: (file: File) => number | Promise<number>;
+  /**
+   * Takes several files at once: files dropped or picked together that
+   * this type takes (at least two) open as one document, e.g. a photo
+   * album. The component gets them with `StageFilesApi.takeAll`; `take`
+   * returns the first. Files no such type takes open one by one as before.
+   */
+  multiple?: boolean;
+  /**
+   * Extensions (lower case, without the dot) of files that belong to a file
+   * of this type and open no document of their own, e.g. `['srt', 'vtt']`
+   * for the subtitles of a video. Dropped or picked together with such a
+   * file, they go to its document (`StageFilesApi.takeAll`, after the
+   * file); with several, each to the one whose name it starts with
+   * (`movie.de.srt` to `movie.mp4`), else to the first. Alone they open as
+   * any other file. Missing on Briefing before 2026-11-24: ignored there.
+   */
+  companions?: string[];
 }
 /** A file as far as matching goes: name, MIME type and size */
 interface StageFileInfo {
   name: string;
   type?: string;
   size?: number;
+}
+/** How `StageFilesApi.open` opens a file */
+interface StageFileOpenOptions {
+  /** Open as this document type without asking (one that takes the file) */
+  type?: string;
+  /**
+   * Close this document once the new one is open: the same file shown as
+   * another document type ("Show as page" in a presentation)
+   */
+  replace?: string;
+  /**
+   * Also offer the other targets (`addTarget`), e.g. "Send in the chat",
+   * as for a file dropped on the room window. The participant is then
+   * always asked, sending a file to the others is not done in passing.
+   * Ignored with `type`
+   */
+  targets?: boolean;
+}
+/**
+ * Somewhere else a file dropped on the room window can go besides a stage
+ * document, offered next to the document types (`StageFilesApi.addTarget`),
+ * e.g. the chat
+ */
+interface StageFileTarget {
+  /** Unique among the targets */
+  name: string;
+  /** What taking the file does, as i18n key (e.g. "Send in the chat") */
+  action: string;
+  /** Whether it takes this file now; default: every file */
+  accepts?: (file: StageFileInfo) => boolean;
+  /** Takes the file the participant chose to give it */
+  take: (file: File) => void | Promise<void>;
 }
 /**
  * Showing files on the stage (`state.stageFiles`), provided by the `stage`
@@ -1337,17 +1614,55 @@ interface StageFilesApi {
   /** Names of the document types that show this file; empty if none, or if the participant may not open documents */
   typesFor: (file: StageFileInfo) => string[];
   /**
-   * Opens a new document for the file, of the only matching type or of the
-   * one the participant chooses. Resolves the document id, `undefined` if
+   * Opens a new document for the file, of the only matching type, of
+   * `opt.type`, or of the one the participant chooses. Resolves the document id, `undefined` if
    * nothing was opened (no match, canceled, document limit, no permission)
    */
-  open: (file: File) => Promise<string | undefined>;
+  open: (file: File, opt?: StageFileOpenOptions) => Promise<string | undefined>;
+  /**
+   * Opens files dropped or picked together: those a document type with
+   * `files.multiple` takes (at least two) as one document of that type -
+   * asked once for all of them -, every other file with `open`. `opt.type`
+   * and `opt.replace` are ignored
+   */
+  openAll: (files: File[], opt?: StageFileOpenOptions) => Promise<void>;
   /**
    * For the component of a document opened by `open`: the file to show,
    * once - the next call returns `undefined`. Share it as if the
    * participant had picked it in the document.
    */
   take: (docId?: string) => File | undefined;
+  /**
+   * Like `take`, but all files the document was opened for (several with
+   * `files.multiple`, see `openAll`; companions after the file they came
+   * with, `files.companions`), once. Missing on Briefing before
+   * 2026-10-31: fall back to `take`
+   */
+  takeAll?: (docId?: string) => File[];
+  /**
+   * Gives `files` to the component of document `docId` (`take`/`takeAll`)
+   * before it mounts, as if it had been opened for them, e.g. a document
+   * opened from the library or a prepared one shown to everybody. Missing
+   * on Briefing before 2026-10-31
+   */
+  hand?: (docId: string, files: File[]) => void;
+  /**
+   * For document components: the files this document shows from this
+   * device (picked here, taken with `take`), complete, so they can be
+   * shared again with a copy of the document - prepared ones shown to
+   * everybody, documents saved to the library. Call it whenever they
+   * change, `[]` when none; the component then takes them again with
+   * `take`/`takeAll` and shares them as if picked. Missing on Briefing
+   * before 2026-10-31: call it as `stageFiles.hold?.(docId, files)`
+   */
+  hold?: (docId: string, files: File[]) => void;
+  /** The files document `docId` holds (`hold`); missing on Briefing before 2026-10-31 */
+  heldFiles?: (docId: string) => File[];
+  /**
+   * Offers another target for files dropped on the room window (`open`
+   * with `targets`) while in this room. Returns the function to remove it
+   */
+  addTarget: (target: StageFileTarget) => () => void;
 }
 declare global {
   interface AppState {
@@ -1355,6 +1670,65 @@ declare global {
     stageFiles?: StageFilesApi;
   }
 }
+/**
+ * One change of a shared object as it arrives from a peer: a diff merged per
+ * field by Lamport time (`time`) with the author id (`cid`) as tiebreak.
+ * `null` values delete, records merge recursively.
+ */
+interface SyncChange {
+  /** Lamport time of the change */
+  time: number;
+  /** Author id - decides ties deterministically (smaller wins) */
+  cid: string;
+  /** Diff object */
+  data: any;
+}
+/** Where an update comes from, given by the connection it arrived on */
+interface SyncOrigin {
+  /** Peer id of the sender, as the connection knows it */
+  peerId: string;
+  /** The first message on this connection: the sender's full state (with what others wrote) */
+  first?: boolean;
+  /** Whether a peer is connected to us right now */
+  isConnected?: (peerId: string) => boolean;
+}
+interface SyncGuardContext extends SyncOrigin {
+  /** The merged object before this update (read only) */
+  state: Readonly<Record<string, any>>;
+  /** Forget the local value and history at `path` before the update applies */
+  reset: (path: string[]) => void;
+  /**
+   * The peer id that signed the record `entry` at `path` of this object
+   * (`SyncedObject.signEntry`), `undefined` if it carries no valid `sig`.
+   * Peer ids are derived from the signing key, so this holds whether that
+   * peer is connected or not. Cached, cheap to call again. Missing in
+   * Briefing before 2026-10-30.
+   */
+  verifyEntry?: (path: string[], entry: Record<string, unknown>) => Promise<string | undefined>;
+  /**
+   * The record of a signed JSON string at `path` (`SyncedObject.signValue`)
+   * and the peer id that signed it, `undefined` for anything else. Missing
+   * in Briefing before 2026-10-30.
+   */
+  verifyValue?: (path: string[], value: unknown) => Promise<{
+    record: Record<string, unknown>;
+    signer: string;
+  } | undefined>;
+}
+/**
+ * Checks the changes of a peer before they merge into a shared object and
+ * returns what may apply: it may drop changes or keys, e.g. so that a field
+ * keeps its type and length, or that a participant only changes what is
+ * theirs. The app has already checked the generic limits (clock, author id,
+ * string length, nesting) and never lets a record replace a scalar field.
+ * Fields that name an author should carry the author's signature
+ * (`SyncedObject.signEntry`/`signValue`, checked with `ctx.verifyEntry`/
+ * `verifyValue`): then nobody can invent or alter what a participant wrote,
+ * also not of participants who are not connected. A guard may be async
+ * (signature checks are); updates of one object still apply in order. See
+ * `createSyncGuard` for the common cases.
+ */
+type SyncReceiveGuard = (changes: SyncChange[], ctx: SyncGuardContext) => SyncChange[] | Promise<SyncChange[]>;
 /**
  * A plain object shared by all participants of the room. Change
  * `value` like any reactive Vue object; changes travel to everyone and merge
@@ -1365,6 +1739,31 @@ interface SyncedObject<T extends object = object> {
   readonly value: T;
   /** Stop syncing (also happens when the room ends) */
   dispose: UseDisposeWithUtils;
+  /**
+   * Check what the others send before it merges, see `SyncReceiveGuard`;
+   * `undefined` removes the guard. Set it right after `getMO`, before the
+   * first update arrives. Missing in Briefing before 2026-10: call it as
+   * `obj.setReceiveGuard?.(guard)`.
+   */
+  setReceiveGuard?: (guard?: SyncReceiveGuard) => void;
+  /**
+   * `entry` (the record at `path` of this object) with the signature of this
+   * participant (`sig`), to assign in one go: `value.items[id] = await
+   * obj.signEntry([`items`, id], item)`. Covers the entry's own fields except
+   * nested records (sign those as entries of their own) and `null`s. A
+   * record with a `sig` always travels whole, so it cannot be mixed with
+   * another version. Missing in Briefing before 2026-10-30.
+   */
+  signEntry?: <E extends Record<string, unknown>>(path: string[], entry: E) => Promise<E & {
+    sig: string;
+  }>;
+  /**
+   * `record` as a signed JSON string for the string field at `path`
+   * (e.g. a shared file `{ id, name, owner }`), checked by receivers with
+   * `ctx.verifyValue` or `createSyncGuard`'s `signed`. Missing in Briefing
+   * before 2026-10-30.
+   */
+  signValue?: (path: string[], record: Record<string, unknown>) => Promise<string>;
 }
 /**
  * Shared state of the room, end-to-end encrypted over the peer connections
@@ -1387,10 +1786,200 @@ interface SyncApi {
   getMO: <T extends object = object>(id: string, initial: T) => SyncedObject<T>;
   /** Shared Yjs document `id`; `create` builds a custom `Y.Doc` on first use */
   getYDoc: (id: string, create?: (y: typeof Y) => Y.Doc) => Y.Doc;
-  /** Stop syncing `id` and everything below it (`<id>:...`) and forget it locally, e.g. for a closed document */
+  /** Stop syncing `id` and everything below it (`<id>:...`) and forget it locally, e.g. for a document removed for good */
   release: (id: string) => Promise<void>;
   /** Ids of all shared objects (`getMO`), for debugging */
   keysforMO: Readonly<Ref<string[]>>;
+  /**
+   * Keep `id` and everything below it (`<id>:...`) in this tab: objects
+   * created from now on are not wired to the peers, nothing is sent or
+   * received. For a stage document prepared before anybody sees it; call it
+   * before the first `getMO`/`getYDoc`. Ends with `release`. Missing in
+   * Briefing before 2026-10-31.
+   */
+  setLocal?: (id: string) => void;
+  /**
+   * The content of `id` and everything below it (`<id>:...`) held in this
+   * tab, to be handed to `seed` under another id. Plain objects as their
+   * values, Yjs documents as an update. Missing in Briefing before
+   * 2026-10-31.
+   */
+  snapshot?: (id: string) => SyncSnapshot;
+  /**
+   * Content for `id` and its children from `snapshot`, applied as own
+   * changes when each object is created (`getMO`/`getYDoc`) - so a document
+   * opened from a prepared one starts with its content. Call it before the
+   * objects are created. Signatures (`signEntry`/`signValue`) are scoped to
+   * room and object: what this participant signed in the source - also
+   * with the key of an earlier room visit (`SyncSnapshot.self`, replaced by
+   * the current peer id) - is signed again shortly after, what others
+   * signed is left out. Missing in Briefing before 2026-10-31.
+   */
+  seed?: (id: string, snapshot: SyncSnapshot) => void;
+}
+/** One shared object of a `SyncSnapshot` */
+interface SyncSnapshotObject {
+  /** Below the snapshot's id: `''` for the object itself, else what follows `<id>:` */
+  key: string;
+  kind: 'mo' | 'ydoc';
+  /** `mo`: the plain value; `ydoc`: the document as Yjs update (v2) */
+  data: unknown;
+}
+/** The content of a shared object and its children, see `SyncApi.snapshot` */
+interface SyncSnapshot {
+  /** Room and id it was taken from: their signatures are scoped to them */
+  room?: string;
+  id?: string;
+  /** Peer id of who took it: what it signed is signed again by the same participant later, see `SyncApi.seed` */
+  self?: string;
+  objects: SyncSnapshotObject[];
+}
+/** Name of the default stage among the room layouts, see `AppState.stageLayout` */
+declare const STAGE_LAYOUT_DEFAULT = "stage";
+/** A document open on the stage, see `StageApi.docs` */
+interface StageDocument {
+  id: string;
+  /** Name of the `presentation` component showing it */
+  type: string;
+  /** Peer id of who opened it */
+  createdBy?: string;
+  /** A prepared document, only on the own stage (`StageApi.drafts`) */
+  draft?: boolean;
+  /** Name given for everybody by a moderator (or anybody outside moderated rooms); missing on Briefing before 2026-11-26 */
+  title?: string;
+}
+/**
+ * Somebody on the own stage without a connection behind it, see
+ * `AppState.stageExtras`: a camera with a name, put there by a plugin
+ * (`demo`, for screenshots). Room layouts show it like a remote camera;
+ * chat, people list, sync and every other plugin do not know it.
+ */
+interface StageExtraPerson {
+  id: string;
+  name: string;
+  stream: MediaStream;
+}
+/**
+ * The shape a document asks for right now, on this device only, see
+ * `StageApi.setDocShape`: what it shows (a slide, a page, a video) has
+ * `aspect`, the component adds fixed pixels around it (a toolbar below,
+ * a side panel). Room layouts that honor it (`bubbles`) size its tile so,
+ * without the title row they add themselves.
+ */
+interface StageDocShape {
+  /** Width by height of what it shows; unset: it fills its tile */
+  aspect?: number;
+  /** Fixed pixels the component adds beside what it shows */
+  extraWidth?: number;
+  /** Fixed pixels the component adds above and below what it shows */
+  extraHeight?: number;
+}
+/** How `StageApi.openDoc`/`prepareDoc` open a document */
+interface StageDocOpenOptions {
+  /** Content to start with (`SyncApi.snapshot`), e.g. from the library */
+  seed?: SyncSnapshot;
+  /** Files for its component to take (`StageFilesApi.hand`) */
+  files?: File[];
+}
+/**
+ * The open stage documents for every room layout (`state.stage`, set by the
+ * plugin `stage`): a layout that replaces the stage (`stage-container`)
+ * shows them with the `presentation` component named by `type`, which gets
+ * the prop `docId`.
+ */
+interface StageApi {
+  /** Documents to show, in the order they were opened (moderation applied); empty outside a room */
+  docs: StageDocument[];
+  /** The local participant may close documents (always outside moderated rooms) */
+  readonly mayEditDocs: boolean;
+  /** Close a document for everybody, as the X on its tile does (without asking; it can be opened again from the people list) */
+  closeDoc: (id: string) => void;
+  /** The local participant may name documents for everybody (`renameDoc`); missing on Briefing before 2026-11-26 */
+  readonly mayRenameDocs?: boolean;
+  /**
+   * Names a document for everybody (`StageDocument.title`), `''` gives the
+   * automatic name back - as the stage's own title does when clicked.
+   * Whether it was renamed (not without `mayRenameDocs`). Missing on
+   * Briefing before 2026-11-26
+   */
+  renameDoc?: (id: string, title: string) => boolean;
+  /** Prepared documents of this participant, only on the own stage; missing on Briefing before 2026-10-31 */
+  drafts?: StageDocument[];
+  /**
+   * Opens a document for everybody - `undefined` at the document limit or
+   * without permission (moderated room). Missing on Briefing before
+   * 2026-10-31
+   */
+  openDoc?: (type: string, opt?: StageDocOpenOptions) => string | undefined;
+  /**
+   * Prepares a document on the own stage only, shown to everybody later as
+   * a copy - `undefined` if the type cannot be prepared
+   * (`AppComponent.prepare`). Missing on Briefing before 2026-10-31
+   */
+  prepareDoc?: (type: string, opt?: StageDocOpenOptions) => string | undefined;
+  /**
+   * "Avatar in the toolbar": the person (peer id, the own included) sits in
+   * the toolbar as an avatar instead of in the layout; the voice keeps
+   * playing, no video is shown. Only on this device, for this call; a layout
+   * leaves out the main camera of such a person, screens stay.
+   */
+  isAvatar: (peerId?: string) => boolean;
+  setAvatar: (peerId: string | undefined, avatar: boolean) => void;
+  /**
+   * The shape a document's component asks for now (a deck's slide size,
+   * wide while its presenter view is open), overriding its type's
+   * `AppComponent.aspect`; `undefined` clears it. Only on this device, for
+   * the room visit. A component sets it while mounted and clears it when
+   * unmounted. Missing on Briefing before 2026-10-31
+   */
+  setDocShape?: (docId: string, shape?: StageDocShape) => void;
+  /** The shape set with `setDocShape`; missing on Briefing before 2026-10-31 */
+  docShape?: (docId: string) => StageDocShape | undefined;
+  /**
+   * The title a document's component names it by now (the file a video
+   * plays), shown in the document's head row and the people list instead
+   * of its type's `AppComponent.title`; `undefined` clears it. Only on this
+   * device, kept for the room visit, so a closed document keeps its name
+   * in the list. A name given for everybody (`StageDocument.title`) goes
+   * first. Missing on Briefing before 2026-11-26
+   */
+  setDocTitle?: (docId: string, title?: string) => void;
+  /** The name to show: given for everybody (`StageDocument.title`), else set with `setDocTitle`; missing on Briefing before 2026-11-26 */
+  docTitle?: (docId: string) => string | undefined;
+}
+/**
+ * Who is speaking, measured by each client itself from the audio it plays
+ * (and its own microphone). Nothing goes over the network. Set by the
+ * plugin `speaker` (empty outside a room); other plugins read it, e.g. a
+ * picture-in-picture view follows `active`, a layout lets speakers grow.
+ */
+interface SpeakerState {
+  /** Level 0..1 per peer id (own included), smoothed, in steps of 0.05 */
+  level: Record<string, number>;
+  /** Speaking per peer id (own included), without flicker on short sounds */
+  speaking: Record<string, boolean>;
+  /** Remote peer currently holding the floor; stays after a pause until somebody else speaks. Never the own peer */
+  active?: string;
+  /**
+   * Measuring pauses while the tab is hidden. A plugin that shows speakers
+   * outside the tab (picture-in-picture) keeps it running until it calls the
+   * returned function.
+   */
+  keepMeasuring: () => () => void;
+  /**
+   * "Do the others hear me?" (option `hearingCheck`, in a room only): asks
+   * the others to measure the own microphone and shows the result. The
+   * microphone menu offers it while set.
+   */
+  doCheckHearing?: () => void;
+  /** A hearing check runs right now */
+  checkingHearing: boolean;
+  /**
+   * Speaking time in ms per peer id (own included) since entering the room,
+   * as measured here - not while the tab was hidden. Not reactive, read it
+   * when needed (e.g. on a timer).
+   */
+  talkTime: () => Record<string, number>;
 }
 /** A remote participant in `state.visitors`, keyed by peer id */
 interface RoomVisitorState {
@@ -1414,6 +2003,8 @@ declare global {
     room?: Room;
     /** Admission state in the current room */
     roomState?: RoomState;
+    /** Why the peers refused us, while `roomState` is `rejected` and they said */
+    roomRejectReason?: RoomRejectReason;
     /** Mode of the room being entered or in, from the link fragment */
     roomMode?: RoomMode;
     /**
@@ -1444,14 +2035,34 @@ declare global {
     roomPasswordEntered?: string;
     /**
      * What to share on entering the room, instead of the choice remembered
-     * from the lobby. Set when a call resumes after an update reload, so
-     * camera and microphone come back exactly as they were.
+     * per room and device. Set by the lobby to what it shows switched on,
+     * and when a call resumes after an update reload, so camera and
+     * microphone come back exactly as they were.
      */
     roomMedia?: MediaStartOptions;
     /** Reactive visitors info */
     visitors: Record<string, RoomVisitorState>;
     /** Shared state of the room, see `SyncApi`. Set while in a room (plugin `sync`) */
     sync?: SyncApi;
+    /** Participants' names, pictures and media by peer id (plugin `users`), see `PeopleApi` */
+    people?: PeopleApi;
+    /** Who is speaking (plugin `speaker`), see `SpeakerState` */
+    speaker?: SpeakerState;
+    /** The open stage documents (plugin `stage`), see `StageApi` */
+    stage?: StageApi;
+    /**
+     * Extra camera tiles without a peer behind them, only on the own stage
+     * (plugin `demo`), see `StageExtraPerson`. Room layouts add them after
+     * the visitors. Missing before 2026-10-31.
+     */
+    stageExtras?: StageExtraPerson[];
+    /**
+     * The room layout chosen on this device: the `name` of a
+     * `stage-container` component, unset for the default
+     * (`STAGE_LAYOUT_DEFAULT`). One that is missing or not shown in this
+     * room falls back to the default, see `chooseStageLayout`.
+     */
+    stageLayout?: string;
     /** Media handling via the `media` plugin */
     media: MediaState;
     /**
@@ -1517,8 +2128,39 @@ interface AppComponentBasic {
    */
   keepClear?: boolean;
   /**
+   * Only for `presentation`: width by height this document type looks best
+   * at (a map `1`, photos `4 / 3`), measured without the title row above
+   * it. Room layouts that honor it (`bubbles`) give its tile that shape and
+   * leave the rest of the space to others. Default: it fills its tile.
+   */
+  aspect?: number;
+  /**
+   * Only for `presentation`: smallest tile size in pixels at which a
+   * document of this type is still usable; room layouts that honor it
+   * (`bubbles`) rather stack tiles than shrink them below. Default: a
+   * size fitting most documents.
+   */
+  minWidth?: number;
+  minHeight?: number;
+  /**
+   * Only for `presentation`: `false` when a document of this type cannot be
+   * prepared ahead (on the own stage first, then shown to everybody as a
+   * copy, see `SyncApi.snapshot`) - e.g. because its content is signed for
+   * the room and the document, or does not live in the shared state.
+   * Default: it can.
+   */
+  prepare?: boolean;
+  /**
+   * Only for `presentation`: `false` when a document of this type cannot be
+   * saved to the library (plugin `library`): its content, signed by others
+   * or for this room, would not come back. What the participant signed
+   * itself and the files it holds (`StageFilesApi.hold`) do. Default: it
+   * can. Missing on Briefing before 2026-10-31.
+   */
+  save?: boolean;
+  /**
    * Only for `presentation`: files this document type shows. Dropped on
-   * the room window, picked with "Open file" in the stage menu or sent from
+   * the room window, picked with "Share file" in the stage menu or sent from
    * the chat, such a file opens a new document of this type; the component
    * takes it with `state.stageFiles.take(docId)`.
    */
@@ -1537,6 +2179,11 @@ interface AppComponentSidebar extends AppComponentBasic {
    * together with its title, and the page must not scroll itself.
    */
   fixedLayout?: boolean;
+  /**
+   * Id of the shortcut that opens this tab (and closes it again); its key is
+   * shown after the tab's entry in the sidebar menus while the tab is closed
+   */
+  shortcutId?: string;
 }
 interface AppComponentSimple extends AppComponentBasic {
   placement:
@@ -1547,12 +2194,31 @@ interface AppComponentSimple extends AppComponentBasic {
    * documents can be open at once, each in its own tile. The component gets
    * the prop `docId` and keeps its shared state under `documentSyncId(name,
    * docId)` (e.g. `sync.getYDoc(...)`), so two documents of the same type do
-   * not share content.
+   * not share content. `name` is the document type and defaults to the
+   * plugin's name (one document type per plugin); a plugin with several
+   * types names each.
    */
   'presentation' |
   /** Panel in settings */
   'settings' |
-  /** Stuff that is above stage, like hint for sharing */
+  /**
+   * Inside the "Call" card at the top of the room settings, below the call
+   * duration (only during a call), e.g. the planned end of the call
+   * (`timer`). Gets no props; render nothing when there is nothing to show.
+   */
+  'settings-call' |
+  /**
+   * Foot of the room settings, below all panels: one component at most.
+   * Without one the version shows there, linked to `app.aboutUrl`; the
+   * `briefing` plugin puts version and legal pages there.
+   */
+  'settings-footer' |
+  /**
+   * Stuff that is above stage, like hint for sharing. Rendered inside the
+   * stage's layout container, which sets `--stage-inset-{top,right,bottom,
+   * left}` to the edges the thumbnails take: position against them to stay
+   * on the main stage. Thumbnails have z-index 1000
+   */
   'stage-overlay' |
   /**
    * The room's status area: small pills stacked at the top right of the
@@ -1567,7 +2233,17 @@ interface AppComponentSimple extends AppComponentBasic {
    * the pills.
    */
   'room-status' |
-  /** Replace the whole default stage. Must only be one! */
+  /**
+   * A room layout: fills the room's main area in place of the stage. Set a
+   * unique `name` and a `title` (i18n key); the participant picks one in
+   * the stage settings, kept per device (`state.stageLayout`), and the app
+   * shows only that one - the default stage (`name: 'stage'`) when none or
+   * a missing one is chosen, see `chooseStageLayout`. `roomModes` limits it
+   * to rooms where it fits (the others get the stage). Gets no props: read
+   * the people from `state.visitors`/`state.streamsLocal`/`state.people`,
+   * speakers from `state.speaker`, documents from `state.stage`, and show
+   * streams with `StreamView`.
+   */
   'stage-container' |
   /**
    * A layer over every video tile (camera or screen, local and remote),
@@ -1592,6 +2268,12 @@ interface AppComponentSimple extends AppComponentBasic {
    * badges, icon buttons): the sidebar is narrow, on a phone a sheet.
    */
   'users-item' |
+  /**
+   * The people list (sidebar `users`), below the list: what else is in the
+   * room, e.g. the stage's documents - open, prepared and closed (`stage`).
+   * Gets no props; render nothing when there is nothing to show.
+   */
+  'users-footer' |
   /**
    * The people list (sidebar `users`), between the title and the list:
    * notes and actions for everybody in the room, e.g. "ask everyone to
@@ -1631,6 +2313,12 @@ interface AppComponentSimple extends AppComponentBasic {
   'welcome-options' |
   /** Start page between room name input and footer. Used by "history" plugin. */
   'welcome-middle' |
+  /**
+   * Start page and lobby, small controls in the top right corner, e.g. the
+   * language (`i18n`) and light or dark (`settings`). Render one icon
+   * button with class `app-page-corner-button`, opening a menu if needed.
+   */
+  'page-corner' |
   /** The top level */
   'room' |
   /**
@@ -1642,11 +2330,24 @@ interface AppComponentSimple extends AppComponentBasic {
   /** Fields in the lobby's side column above "Join", e.g. the display name (`users`) */
   'lobby-form' |
   /**
-   * A section of the admin area (`/config`, an `OuiApp`), shown after a
+   * The goodbye page after quitting a room (`/_bye`, plugin `bye`), below
+   * its buttons and the call rating, e.g. a way to send feedback (`tisendo`).
+   * Gets no props; the quit call is in `readRoomExit()` (`@/lib/room-exit`).
+   * Any interaction with it stops the countdown to `app.exitUrl`.
+   */
+  'bye' |
+  /**
+   * A section of the admin area (`/_admin`, an `OuiApp`), shown after a
    * successful admin login. Set `title` (i18n key) and `icon`. The component
    * gets an `adminFetch(url)` prop that sends the admin token.
    */
-  'admin';
+  'admin' |
+  /**
+   * An entry in the foot of the admin area's navigation, e.g. a link to an
+   * analytics dashboard. Gets no props; render an `OuiSidebarNavItem`, or
+   * nothing while it has nothing to show.
+   */
+  'admin-nav';
 }
 /** A component a plugin adds with `ctx.addComponent()` */
 type AppComponent = AppComponentSimple | AppComponentSidebar;
@@ -1661,10 +2362,20 @@ interface AppMenuItem {
   header?: boolean;
   /** Runs right in the click, so it may call APIs that need a user gesture (`getDisplayMedia`) */
   action?: () => void;
+  /** Entries one level down, instead of an `action` (choices like a size); missing on Briefing before 2026-11-26 */
+  submenu?: AppMenuItem[];
+  /**
+   * Id of the shortcut (`ctx.addShortcuts`) that does exactly the same as this
+   * entry right now; its key is shown after the title. Only set it while that
+   * holds, e.g. not for "share another screen" when the key stops all shares.
+   */
+  shortcutId?: string;
+  /** The key shown, filled in from `shortcutId` by `menuSectionItems()` */
+  shortcut?: string;
 }
 /**
  * Entries a plugin adds to a menu of another plugin, as a group; groups are
- * separated and sorted by `sortWeight`. `items` is read whenever the menu
+ * separated (unless `joinPrevious`) and sorted by `sortWeight`. `items` is read whenever the menu
  * renders, so it may depend on reactive state.
  */
 interface AppMenuSection {
@@ -1674,12 +2385,21 @@ interface AppMenuSection {
    * - `stage-tile` - the menu of one camera or screen tile (`stage` plugin),
    *   local or remote; `items` gets the tile and returns nothing for tiles
    *   it does not care about. Read when the menu opens.
+   * - `stage-doc` - the menu of one stage document (`stage` plugin): its
+   *   tile and its row in the people list, also for prepared ones
+   *   (`doc.draft`); `items` gets the document. Missing on Briefing before
+   *   2026-10-31.
    */
-  placement: 'stage' | 'camera' | 'stage-tile';
-  /** `tile` is only set for `stage-tile` */
-  items: (tile?: StageTileProps) => AppMenuItem[];
+  placement: 'stage' | 'camera' | 'stage-tile' | 'stage-doc';
+  /** `tile` is only set for `stage-tile`, `doc` only for `stage-doc` */
+  items: (tile?: StageTileProps, doc?: StageDocument) => AppMenuItem[];
   sortWeight?: number;
   roomModes?: RoomMode[];
+  /**
+   * No separator before this group: its entries continue the group before,
+   * e.g. one more option of the same kind for some tiles only
+   */
+  joinPrevious?: boolean;
 }
 /** The tile a `stage-tile` or `stage-tile-badge` component decorates */
 interface StageTileItem {
@@ -1776,11 +2496,19 @@ interface AppGlobalContext extends AppBaseContext {
   menus: AppMenuSection[];
   /** All registered keyboard shortcuts (reactive), see `AppPluginContext.addShortcuts` */
   shortcuts: AppShortcutEntry[];
+  /** All registered leave guards, see `AppPluginContext.addLeaveGuard` and `leaveReasons()` */
+  leaveGuards: AppLeaveGuardEntry[];
   i18n: {
-    /** Translate an i18n key (`$t` in templates) */
-    t: (s: string) => string;
+    /** Translate an i18n key (`$t` in templates), with named parameters (`{ name }`) */
+    t: (key: string, named?: Record<string, unknown>) => string;
+    /** Current UI language, e.g. `de` (reactive where the host's i18n is) */
+    locale: () => string;
     /** @internal Host hook behind `AppPluginContext.addLocaleMessages` */
     addMessages?: (pluginId: string, locales: PluginLocales) => Promise<void>;
+  };
+  /** @internal Host hook behind `AppPluginContext.count`, once per plugin, key and day */
+  counts?: {
+    add: (pluginName: string, key: string) => void;
   };
   /** @internal Host hook behind `AppPluginContext.notify`; ids come prefixed */
   notices?: {
@@ -1840,6 +2568,44 @@ interface AppPluginContext extends AppPluginBaseContext, AppGlobalContext {
    * ```
    */
   notify: (notice: AppNotice) => () => void;
+  /**
+   * Count that something happened, for the operator's statistics (admin
+   * area, Statistics): only a number per day and key, nothing about the
+   * participant, the room or the time of day. For what the operator should
+   * know about but nobody reports ("the background map does not load: no
+   * WebGL"). Counted at most once per tab and day; the server takes only the
+   * keys the plugin names under `counts` in its `plugin-manifest.json`.
+   * Optional, missing before 2026-11-26.
+   *
+   * @example
+   * ```ts
+   * // plugin-manifest.json: "counts": ["baseMap.webgl"]
+   * ctx.count?.('baseMap.webgl')
+   * ```
+   */
+  count?: (key: string) => void;
+  /**
+   * Something would be lost if the page closed or the room were left now:
+   * `reason` returns one translated sentence saying what ("The recording
+   * is still running"), or nothing while all is fine. Asked on demand,
+   * never cached. Closing the tab then makes the browser ask first (with
+   * its own text - browsers show no text of a page there); leaving the
+   * room within the app shows a dialog listing every reason. Removed with
+   * the plugin or by calling the returned function.
+   *
+   * @example
+   * ```ts
+   * ctx.addLeaveGuard(() => recording.value ? ctx.i18n.t(`${pluginName}.leave.recording`) : undefined)
+   * ```
+   */
+  addLeaveGuard: (reason: AppLeaveGuard) => () => void;
+}
+/** What a plugin would lose if the page closed now, see `AppPluginContext.addLeaveGuard` */
+type AppLeaveGuard = () => string | undefined | false | null;
+/** A registered leave guard */
+interface AppLeaveGuardEntry {
+  pluginName: string;
+  reason: AppLeaveGuard;
 }
 /**
  * Base class of a Briefing client plugin; a plugin module exports its class
@@ -1855,11 +2621,22 @@ declare const manifestSchema: Type<Omit<{
   authorUrl?: string | undefined;
   fundingUrl?: string | Record<string, string> | undefined;
   minAppVersion?: string | undefined;
+  css?: boolean | undefined;
+  build?: string | undefined;
   id: string;
   name: string;
   version: string;
-}, "$schema"> & {
+}, "counts" | "$schema" | "csp"> & {
   $schema?: string | undefined;
+  csp?: {
+    connect?: string[] | undefined;
+    img?: string[] | undefined;
+    media?: string[] | undefined;
+    font?: string[] | undefined;
+    style?: string[] | undefined;
+    frame?: string[] | undefined;
+  } | undefined;
+  counts?: string[] | undefined;
 }>;
 /**
  * The laser pointer (plugin `pointer`). Set while the plugin is active.
@@ -1931,6 +2708,23 @@ interface TranscriberApi {
     language?: string;
   }) => Promise<TranscriberResult>;
   /**
+   * Reactive: the running model is fast enough for `transcribeInterim`
+   * (cost grows with the length, well below real time - Parakeet; not
+   * Whisper, which pads every input to 30 s). Absent or `false` until a
+   * model is loaded.
+   */
+  readonly live?: boolean;
+  /**
+   * Interim text of an utterance still being spoken, for showing words
+   * while they are said: the same input as `transcribe`, sent again as it
+   * grows. Never queued and never loads a model: resolves `undefined` right
+   * away while the engine is busy or not `live` (or the language needs a
+   * slower model), so finished utterances never wait for it.
+   */
+  transcribeInterim?: (pcm: Float32Array, opt?: {
+    language?: string;
+  }) => Promise<TranscriberResult | undefined>;
+  /**
    * Reactive, the models this browser can run, for a picker. Absent when
    * the engine offers no choice.
    */
@@ -1954,15 +2748,71 @@ declare global {
     transcriber?: TranscriberApi;
   }
 }
+/** A language pair a translator offers (ISO 639-1) */
+interface TranslatorPair {
+  from: string;
+  to: string;
+}
+/**
+ * Translation in the participant's own browser (`state.translator`),
+ * provided by an engine plugin (e.g. `com.apperdeck.plugin.transcript`) for
+ * plugins that show what is said in another language. The text never
+ * leaves the browser: the engine and its models load from the instance
+ * itself, one model per language pair, on first use.
+ */
+interface TranslatorApi {
+  /** Reactive. `loading` while a pair's model is fetched and compiled */
+  readonly status: TranscriberStatus;
+  /** Reactive, `0..1` while `loading` (`undefined` when unknown) */
+  readonly progress?: number;
+  /** The pairs this instance offers */
+  readonly pairs: readonly TranslatorPair[];
+  /** Whether `from` -> `to` is offered */
+  canTranslate: (from: string, to: string) => boolean;
+  /**
+   * `text` in `to`. Sentence by sentence; calls are answered in order.
+   * Rejects for a pair that is not offered or a model that cannot load.
+   */
+  translate: (text: string, opt: TranslatorPair) => Promise<string>;
+}
+declare global {
+  interface AppState {
+    /** Translation in the browser, set while an engine plugin offers it */
+    translator?: TranslatorApi;
+  }
+}
 /** Get the app context from within a Vue component. Shortcut to the equivalent `inject` call, but with safety net. */
 declare function getAppContext(): AppGlobalContext | never;
 /**
- * Entries of all sections for a menu, separated by an empty entry; reactive
- * when used inside a `computed`.
+ * The key to show after a menu entry doing the same as shortcut `id` (see
+ * `AppShortcutsApi.keyFor`), for menus built as `OuiMenuItem` directly;
+ * `undefined` without the plugin `shortcuts`.
  */
-declare function menuSectionItems(app: AppGlobalContext, placement: AppMenuSection['placement'], tile?: StageTileProps): AppMenuItem[];
+declare function menuShortcut(app: Pick<AppGlobalContext, 'state'>, id: string | undefined): string | undefined;
+/**
+ * A button's tooltip with the key of the shortcut doing the same appended,
+ * `Microphone (M)`; just `text` while there is none (see `menuShortcut`).
+ */
+declare function tooltipShortcut(app: Pick<AppGlobalContext, 'state'>, text: string, id: string | undefined): string;
+/**
+ * Entries of all sections for a menu, separated by an empty entry; reactive
+ * when used inside a `computed`. `shortcutId` is turned into the `shortcut`
+ * to show.
+ */
+declare function menuSectionItems(app: AppGlobalContext, placement: AppMenuSection['placement'], tile?: StageTileProps, doc?: StageDocument): AppMenuItem[];
 /** Vue computed list of components for a certain placement */
 declare function computedComponents(placement: AppComponentPlacement, orderby?: string[]): import("vue").ComputedRef<AppComponent[]>;
+/**
+ * The room layout to show among `layouts` (the `stage-container` components
+ * of this room): the one named `chosen`, else the default stage, else the
+ * first. So a layout whose plugin is off, or that does not show in this
+ * room (`roomModes`, `visible`), falls back by itself.
+ */
+declare function chooseStageLayout(layouts: AppComponent[], chosen?: string): AppComponent | undefined;
+/** The room layouts of the current room (`stage-container`), e.g. for a choice in the settings */
+declare function computedStageLayouts(): import("vue").ComputedRef<AppComponent[]>;
+/** The room layout to show now, following `state.stageLayout`, see `chooseStageLayout` */
+declare function computedStageLayout(): import("vue").ComputedRef<AppComponent | undefined>;
 /** What `useStorage` of vueuse and plain code need */
 interface DeviceStorageLike {
   getItem: (key: string) => string | null;
@@ -1989,6 +2839,13 @@ interface FileTransportOptions {
  * Nothing is uploaded: a file stays in the tab that offered it, the others
  * ask for the ranges they need. Put `{ id, owner }` (and whatever else the
  * viewers need, like name and size) into the shared state yourself.
+ *
+ * On a channel opened with `broadcast` (`PeerDataChannel.broadcasting`),
+ * a range is served once for everybody: requests for it within a moment
+ * are answered together, and every participant keeps the pieces a while
+ * (up to 24 MB, a minute), so its own request for the same range is
+ * answered without asking. Worth it where everybody fetches the same file
+ * at about the same time (photos on the stage, a video watched together).
  *
  * @example
  * ```ts
@@ -2150,4 +3007,278 @@ declare const PointerLayer: import("vue").DefineComponent<import("vue").ExtractP
   contentBox: PointerBox;
   mirrored: boolean;
 }, {}, {}, {}, string, import("vue").ComponentProvideOptions, true, {}, any>;
-export { MediaManagerDeviceInfo as $, StageTileItem as A, AppShortcut as B, AppComponentSidebar as C, LogLevelAliasType as Ct, AppNotice as D, AppMenuSection as E, SyncApi as F, BriefingTypeMetaExtensions as G, AppShortcutHold as H, SyncedObject as I, LocaleSource as J, pluginTypeMeta as K, AppDocumentFiles as L, UsersItemProps as M, RoomPanes as N, AppPlugin as O, RoomVisitorState as P, MediaManager as Q, StageFileInfo as R, AppComponentPlacement as S, DisposerFunction as St, AppMenuItem as T, AppPluginBase as U, AppShortcutEntry as V, AppPluginContextApi as W, ModerationApi as X, PluginLocales as Y, ModerationRole as Z, TranscriberResult as _, SendParameters as _t, FileTransportOptions as a, VideoView as at, manifestSchema as b, Type as bt, deviceRemembered as c, PeerDataChannelEvents as ct, menuSectionItems as d, RoomMode as dt, MediaStartOptions as et, getAppContext as f, RoomState as ft, TranscriberModel as g, RoomVisitorEvents as gt, TranscriberApi as h, RoomVisitor as ht, FileTransport as i, AppEmitter as it, StageTileProps as j, AppPluginContext as k, deviceStorage as l, Room as lt, TRANSCRIBER_SAMPLE_RATE as m, PeerStream as mt, PointerFit as n, ProcessedVideoTrack as nt, setupFileTransport as o, OpenPeerDataChannel as ot, TRANSCRIBER_MAX_SECONDS as p, ConnectionRoute as pt, LocaleMessages as q, PointerSize as r, VideoProcessor as rt, DeviceStorageLike as s, PeerDataChannel as st, PointerLayer as t, MediaState as tt, computedComponents as u, RoomEvents as ut, TranscriberStatus as v, TrackStats as vt, AppGlobalContext as w, LoggerInterface as wt, AppComponent as x, UseDisposeWithUtils as xt, PointerApi as y, z_collection_d_exports as yt, StageFilesApi as z };
+/** What the default slot of `StreamView` gets */
+interface StreamViewSlot {
+  /** The video element, e.g. for `PointerLayer :media` */
+  video?: HTMLVideoElement;
+  /** The picture's track, e.g. for statistics */
+  videoTrack?: MediaStreamTrack;
+  /** The stream is live (has a live track) */
+  streamActive: boolean;
+  /**
+   * No picture to show: no video track, or the main camera switched off
+   * (`state.media.videoMute` for the own, `state.people.mediaOf` for others;
+   * a switched off camera still sends black frames). Show an avatar then.
+   */
+  videoOff: boolean;
+  /** The browser holds the sound (only, the picture plays) until the participant clicks or presses a key (autoplay policy); any gesture retries */
+  needsGesture: boolean;
+  /** Try to play again, e.g. from a play button */
+  doPlay: () => Promise<void>;
+}
+/**
+ * One participant's stream - a camera or a shared screen - the way the
+ * stage plays it: the picture in a `<video>` that is always muted (so the
+ * autoplay policy never stops it), the sound in its own `<audio>` on the
+ * chosen speaker, playback retried after a blocked start, tracks that
+ * arrive one by one (Firefox) picked up, and for remote streams the size
+ * it is seen at reported to the sender (`appReportVideoView`, used by the
+ * plugin `video-adapt` to send just enough).
+ *
+ * Renders the two elements (while the stream is live) and the default
+ * slot (`StreamViewSlot`) for avatar, name and buttons; style the video
+ * with `videoClass` (`-mirrored` and `data-fit` are set on it).
+ *
+ * @example
+ * ```vue
+ * <div class="my-tile">
+ *   <StreamView v-slot="{ videoOff }" :stream="stream" :view-id="id" :peer-id="peerId" :stream-name="name" video-class="my-video">
+ *     <img v-if="videoOff" :src="app.state.people?.iconOf(peerId)">
+ *   </StreamView>
+ * </div>
+ * ```
+ */
+declare const StreamView: import("vue").DefineComponent<import("vue").ExtractPropTypes<{
+  stream: {
+    type: PropType<MediaStream>;
+    default: undefined;
+  };
+  /** Stable id of this view, required to report its size to the sender */
+  viewId: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Owner: the remote peer id, or the own one */
+  peerId: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** The own stream: never played, never reported */
+  isLocal: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+  /** Name it is sent under (`stream-names`); only the main camera can be switched off */
+  streamName: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Do not play the sound, e.g. muted by a moderator */
+  muted: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+  mirrored: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+  /** `cover` fills the element, `contain` shows the whole picture */
+  fit: {
+    type: PropType<"cover" | "contain">;
+    default: string;
+  };
+  /**
+   * Edge length (px) the picture is really seen at, when it differs from
+   * the element's size (scaled by a transform); measured otherwise
+   */
+  viewSize: {
+    type: NumberConstructor;
+    default: undefined;
+  };
+  /** Class of the video element */
+  videoClass: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /**
+   * Shown outside the page (a picture-in-picture window): the sender keeps
+   * sending in full while the page itself is hidden. Measure its size
+   * there and pass `viewSize`, the page's own observers pause then.
+   */
+  detached: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+}>, () => (import("vue").VNode<import("vue").RendererNode, import("vue").RendererElement, {
+  [key: string]: any;
+}> | import("vue").VNode<import("vue").RendererNode, import("vue").RendererElement, {
+  [key: string]: any;
+}>[])[], {}, {}, {}, import("vue").ComponentOptionsMixin, import("vue").ComponentOptionsMixin, {
+  /** `streamActive` or `videoOff` changed, e.g. for styling the element around (also once at start) */
+  state: (_state: {
+    streamActive: boolean;
+    videoOff: boolean;
+  }) => true;
+}, string, import("vue").PublicProps, Readonly<import("vue").ExtractPropTypes<{
+  stream: {
+    type: PropType<MediaStream>;
+    default: undefined;
+  };
+  /** Stable id of this view, required to report its size to the sender */
+  viewId: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Owner: the remote peer id, or the own one */
+  peerId: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** The own stream: never played, never reported */
+  isLocal: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+  /** Name it is sent under (`stream-names`); only the main camera can be switched off */
+  streamName: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Do not play the sound, e.g. muted by a moderator */
+  muted: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+  mirrored: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+  /** `cover` fills the element, `contain` shows the whole picture */
+  fit: {
+    type: PropType<"cover" | "contain">;
+    default: string;
+  };
+  /**
+   * Edge length (px) the picture is really seen at, when it differs from
+   * the element's size (scaled by a transform); measured otherwise
+   */
+  viewSize: {
+    type: NumberConstructor;
+    default: undefined;
+  };
+  /** Class of the video element */
+  videoClass: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /**
+   * Shown outside the page (a picture-in-picture window): the sender keeps
+   * sending in full while the page itself is hidden. Measure its size
+   * there and pass `viewSize`, the page's own observers pause then.
+   */
+  detached: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+}>> & Readonly<{
+  onState?: ((_state: {
+    streamActive: boolean;
+    videoOff: boolean;
+  }) => any) | undefined;
+}>, {
+  fit: "contain" | "cover";
+  mirrored: boolean;
+  stream: MediaStream;
+  viewId: string;
+  peerId: string;
+  isLocal: boolean;
+  streamName: string;
+  muted: boolean;
+  viewSize: number;
+  videoClass: string;
+  detached: boolean;
+}, SlotsType<{
+  default: StreamViewSlot;
+}>, {}, {}, string, import("vue").ComponentProvideOptions, true, {}, any>;
+/** Default longest string of a field taken from a peer (`createSyncGuard`) */
+declare const SYNC_GUARD_STRING_MAX = 4096;
+/** Default most entries of a map field (`createSyncGuard`) */
+declare const SYNC_GUARD_KEYS_MAX = 1000;
+/** A field holding one string (often JSON); `null` removes it */
+interface SyncStringRule {
+  type: 'string';
+  /** Longest value, default `SYNC_GUARD_STRING_MAX` */
+  max?: number;
+  /** Further check of the value, e.g. one of a few words */
+  test?: (value: string) => boolean;
+  /**
+   * Peer id the value belongs to, e.g. `owner` of a shared file. Without
+   * `signed` the value is taken only from that peer while it is connected;
+   * with `signed`, only if that peer signed it. `undefined` = anybody may set
+   * it (with `signed`: anybody who signs it).
+   */
+  owner?: (value: string) => string | undefined;
+  /**
+   * The value is a JSON record signed by its author
+   * (`SyncedObject.signValue([field], record)`): taken only with a valid
+   * signature - by the peer `owner` names, if given - from whoever passes it
+   * on, connected or not. Unsigned and forged values are dropped; `''`
+   * (cleared) passes like `null`. On a host
+   * without signatures (Briefing before 2026-10-30) it falls back to the
+   * `owner` rule above.
+   */
+  signed?: boolean;
+}
+/** A field holding a finite number within `min`..`max`; `null` removes it */
+interface SyncNumberRule {
+  type: 'number';
+  min?: number;
+  max?: number;
+  /** Only whole numbers */
+  integer?: boolean;
+}
+/** A field holding `true` or `false`; `null` removes it */
+interface SyncBooleanRule {
+  type: 'boolean';
+}
+/** A field holding a record of string entries, e.g. one per peer; `null` removes an entry */
+interface SyncMapRule {
+  type: 'map';
+  /** Which keys are valid */
+  key?: (key: string) => boolean;
+  /** Most entries, counted with those already there; default `SYNC_GUARD_KEYS_MAX` */
+  maxKeys?: number;
+  /** The entries */
+  entry: SyncScalarRule;
+  /**
+   * Each entry belongs to the peer whose id is its key (presence, pointers):
+   * set or removed only by that peer while it is connected. Others may
+   * remove (or pass on) the entry of a peer that is gone.
+   */
+  byPeer?: boolean;
+}
+type SyncScalarRule = SyncStringRule | SyncNumberRule | SyncBooleanRule;
+type SyncFieldRule = SyncScalarRule | SyncMapRule;
+/**
+ * A receive guard (`SyncedObject.setReceiveGuard`) from a description of
+ * the fields: only the named top-level fields are taken, each with its
+ * type and bounds - a string stays a string, a map stays a record of
+ * scalars, so no peer can turn a field into something the others can no
+ * longer write. Signed values (`signed`) are taken only with a valid
+ * signature of their author, from whoever passes them on; other owned
+ * values (`owner`, `byPeer`) only from their owner while it is connected.
+ * With `signed` rules the guard is async.
+ *
+ * @example
+ * ```ts
+ * const shared = sync.getMO<DocState>(documentSyncId(pluginName, docId), {})
+ * shared.setReceiveGuard?.(createSyncGuard({
+ *   // Written as `doc.file = await shared.signValue(['file'], info)`
+ *   file: { type: 'string', signed: true, owner: v => parseFileInfo(v)?.owner },
+ *   page: { type: 'string', max: 256 },
+ *   control: { type: 'string', test: v => v === 'owner' || v === 'all' },
+ * }))
+ * ```
+ */
+declare function createSyncGuard(fields: Record<string, SyncFieldRule>): SyncReceiveGuard;
+export { RoomPanes as $, RoomVisitor as $t, TranslatorPair as A, PluginLocales as At, AppComponentPlacement as B, VideoProcessor as Bt, computedStageLayout as C, UseDisposeWithUtils as Cn, AppShortcutsApi as Ct, tooltipShortcut as D, pluginTypeMeta as Dt, menuShortcut as E, LoggerInterface as En, BriefingTypeMetaExtensions as Et, TranscriberResult as F, MediaManager as Ft, AppMenuItem as G, PeerDataChannelEvents as Gt, AppGlobalContext as H, VideoView as Ht, TranscriberStatus as I, MediaManagerDeviceInfo as It, AppPlugin as J, RoomMode as Jt, AppMenuSection as K, Room as Kt, PointerApi as L, MediaStartOptions as Lt, TRANSCRIBER_SAMPLE_RATE as M, PeopleMedia as Mt, TranscriberApi as N, ModerationApi as Nt, getAppContext as O, LocaleMessages as Ot, TranscriberModel as P, ModerationRole as Pt, UsersItemProps as Q, PeerStream as Qt, manifestSchema as R, MediaState as Rt, computedComponents as S, union as Sn, AppShortcutHold as St, menuSectionItems as T, LogLevelAliasType as Tn, AppPluginContextApi as Tt, AppLeaveGuard as U, OpenPeerDataChannel as Ut, AppComponentSidebar as V, AppEmitter as Vt, AppLeaveGuardEntry as W, PeerDataChannel as Wt, StageTileItem as X, RoomState as Xt, AppPluginContext as Y, RoomRejectReason as Yt, StageTileProps as Z, ConnectionRoute as Zt, setupFileTransport as _, record as _n, StageFileTarget as _t, SyncMapRule as a, any as an, StageDocument as at, deviceStorage as b, stringLiterals as bn, AppShortcut as bt, SyncStringRule as c, double as cn, SyncGuardContext as ct, StreamViewSlot as d, int as dn, SyncSnapshot as dt, RoomVisitorEvents as en, RoomVisitorState as et, PointerLayer as f, literal as fn, SyncSnapshotObject as ft, FileTransportOptions as g, real as gn, StageFileOpenOptions as gt, FileTransport as h, object as hn, StageFileInfo as ht, SyncFieldRule as i, Type as in, StageDocOpenOptions as it, TRANSCRIBER_MAX_SECONDS as j, PeopleApi as jt, TranslatorApi as k, LocaleSource as kt, createSyncGuard as l, float as ln, SyncOrigin as lt, PointerSize as m, number as mn, AppDocumentFiles as mt, SYNC_GUARD_STRING_MAX as n, TrackStats as nn, STAGE_LAYOUT_DEFAULT as nt, SyncNumberRule as o, array as on, SyncApi as ot, PointerFit as p, none as pn, SyncedObject as pt, AppNotice as q, RoomEvents as qt, SyncBooleanRule as r, Infer as rn, StageApi as rt, SyncScalarRule as s, boolean as sn, SyncChange as st, SYNC_GUARD_KEYS_MAX as t, SendParameters as tn, SpeakerState as tt, StreamView as u, func as un, SyncReceiveGuard as ut, DeviceStorageLike as v, rpc as vn, StageFilesApi as vt, computedStageLayouts as w, DisposerFunction as wn, AppPluginBase as wt, chooseStageLayout as x, tuple as xn, AppShortcutEntry as xt, deviceRemembered as y, string as yn, AppKeyTarget as yt, AppComponent as z, ProcessedVideoTrack as zt };

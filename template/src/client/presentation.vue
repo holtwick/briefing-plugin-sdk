@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AppGlobalContext } from 'briefing-plugin-sdk'
-import { documentSyncId } from 'briefing-plugin-sdk'
+import { createSyncGuard, documentSyncId } from 'briefing-plugin-sdk'
 import { computed, inject, reactive } from 'vue'
 import { pluginName } from '@/_types'
 
@@ -18,8 +18,13 @@ const t = (key: string) => app?.i18n.t(`${pluginName}.${key}`) ?? key
 
 // Shared with everyone in the room, merged per field. Without a room (no
 // `sync`) the counter is local.
-const counter = app?.state.sync?.getMO(documentSyncId(pluginName, props.docId), { count: 0 }).value
-  ?? reactive({ count: 0 })
+const shared = app?.state.sync?.getMO(documentSyncId(pluginName, props.docId), { count: 0 })
+// Anybody in the room can write the shared object: take only a whole number
+// as `count` from the others, nothing else (see README, receive guards)
+shared?.setReceiveGuard?.(createSyncGuard({
+  count: { type: 'number', integer: true },
+}))
+const counter = shared?.value ?? reactive({ count: 0 })
 
 const step = app?.config[pluginName]?.step ?? 1
 

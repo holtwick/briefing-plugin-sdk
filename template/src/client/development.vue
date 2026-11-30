@@ -11,11 +11,17 @@ import './development.css'
 const objects: Record<string, { value: any }> = {}
 
 provide('app', {
-  config: { [pluginName]: { step: 1 } },
-  i18n: { t: (key: string) => (messages as Record<string, string>)[key.slice(pluginName.length + 1)] ?? key },
+  config: {
+    [pluginName]: { step: 1 },
+  },
+  i18n: {
+    t: (key: string) => (messages as Record<string, string>)[key.slice(pluginName.length + 1)] ?? key,
+  },
   state: {
     sync: {
-      getMO: (id: string, initial: object) => (objects[id] ??= { value: reactive(initial) }),
+      getMO: (id: string, initial: object) => (objects[id] ??= {
+        value: reactive(initial),
+      }),
     },
   },
 })

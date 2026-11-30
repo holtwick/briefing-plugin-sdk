@@ -37,12 +37,20 @@
     }
   },
   "types": "./dist/index.d.ts",
+  "bin": {
+    "briefing-plugin-sdk": "./bin/briefing-plugin-sdk.mjs"
+  },
   "files": [
     "AGENTS.md",
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
-    "dist"
+    "bin",
+    "dist",
+    "template",
+    "!template/node_modules",
+    "!template/dist",
+    "!template/.eslintcache"
   ],
   "publishConfig": {
     "access": "public"
