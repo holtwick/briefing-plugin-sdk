@@ -16,6 +16,7 @@ export default class Plugin implements AppPlugin {
 
     ctx.addComponent({
       placement: 'presentation', // a document type on stage
+      name: pluginName, // the document type, also the key of its shared state
       title: `${pluginName}.title`, // i18n key, see src/locales
       component: defineAsyncComponent(() => import('./client/presentation.vue')),
     })

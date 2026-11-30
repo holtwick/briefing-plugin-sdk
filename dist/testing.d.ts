@@ -1,4 +1,5 @@
-import { D as AppNotice, E as AppMenuSection, O as AppPlugin, V as AppShortcutEntry, Y as PluginLocales, it as AppEmitter, k as AppPluginContext, x as AppComponent } from "./plugin-DRcmxiyo.js";
+import { At as PluginLocales, J as AppPlugin, K as AppMenuSection, Vt as AppEmitter, W as AppLeaveGuardEntry, Y as AppPluginContext, q as AppNotice, xt as AppShortcutEntry, z as AppComponent } from "./plugin-Dw_dfwDV.js";
+import "vue-router";
 export interface SetupTestPluginOptions {
   /** Raw config of the plugin, as an operator would set it; parsed with the plugin's `configSchema` */
   config?: Record<string, any>;
@@ -22,12 +23,18 @@ export interface TestPlugin {
   menus: AppMenuSection[];
   /** Keyboard shortcuts added with `ctx.addShortcuts()`; call `action()` or `hold.down()` to try them */
   shortcuts: AppShortcutEntry[];
+  /** Leave guards added with `ctx.addLeaveGuard()` */
+  leaveGuards: AppLeaveGuardEntry[];
+  /** What the plugin's leave guards say right now */
+  leaveReasons: () => string[];
   /** Translations added with `ctx.addLocaleMessages()` */
   locales: PluginLocales[];
   /** Notices shown with `ctx.notify()` and not closed yet, ids prefixed with the plugin's name */
   notices: (AppNotice & {
     id: string;
   })[];
+  /** Keys passed on by `ctx.count()` (once per tab, key and day, like in the app) */
+  counts: string[];
   /** The event bus, e.g. `await emitter.emit('appDidEnterRoom', ...)` */
   emitter: AppEmitter;
   /** The plugin's parsed config (`ctx.config[plugin.name]`) */

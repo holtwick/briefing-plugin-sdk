@@ -1,5 +1,8 @@
-import { $ as MediaManagerDeviceInfo, A as StageTileItem, B as AppShortcut, C as AppComponentSidebar, Ct as LogLevelAliasType, D as AppNotice, E as AppMenuSection, F as SyncApi, G as BriefingTypeMetaExtensions, H as AppShortcutHold, I as SyncedObject, J as LocaleSource, K as pluginTypeMeta, L as AppDocumentFiles, M as UsersItemProps, N as RoomPanes, O as AppPlugin, P as RoomVisitorState, Q as MediaManager, R as StageFileInfo, S as AppComponentPlacement, St as DisposerFunction, T as AppMenuItem, U as AppPluginBase, V as AppShortcutEntry, W as AppPluginContextApi, X as ModerationApi, Y as PluginLocales, Z as ModerationRole, _ as TranscriberResult, _t as SendParameters, a as FileTransportOptions, at as VideoView, b as manifestSchema, bt as Type, c as deviceRemembered, ct as PeerDataChannelEvents, d as menuSectionItems, dt as RoomMode, et as MediaStartOptions, f as getAppContext, ft as RoomState, g as TranscriberModel, gt as RoomVisitorEvents, h as TranscriberApi, ht as RoomVisitor, i as FileTransport, it as AppEmitter, j as StageTileProps, k as AppPluginContext, l as deviceStorage, lt as Room, m as TRANSCRIBER_SAMPLE_RATE, mt as PeerStream, n as PointerFit, nt as ProcessedVideoTrack, o as setupFileTransport, ot as OpenPeerDataChannel, p as TRANSCRIBER_MAX_SECONDS, pt as ConnectionRoute, q as LocaleMessages, r as PointerSize, rt as VideoProcessor, s as DeviceStorageLike, st as PeerDataChannel, t as PointerLayer, tt as MediaState, u as computedComponents, ut as RoomEvents, v as TranscriberStatus, vt as TrackStats, w as AppGlobalContext, wt as LoggerInterface, x as AppComponent, xt as UseDisposeWithUtils, y as PointerApi, yt as z_collection_d_exports, z as StageFilesApi } from "./plugin-DRcmxiyo.js";
+import { $ as RoomPanes, $t as RoomVisitor, A as TranslatorPair, At as PluginLocales, B as AppComponentPlacement, Bt as VideoProcessor, C as computedStageLayout, Cn as UseDisposeWithUtils, Ct as AppShortcutsApi, D as tooltipShortcut, Dt as pluginTypeMeta, E as menuShortcut, En as LoggerInterface, Et as BriefingTypeMetaExtensions, F as TranscriberResult, Ft as MediaManager, G as AppMenuItem, Gt as PeerDataChannelEvents, H as AppGlobalContext, Ht as VideoView, I as TranscriberStatus, It as MediaManagerDeviceInfo, J as AppPlugin, Jt as RoomMode, K as AppMenuSection, Kt as Room, L as PointerApi, Lt as MediaStartOptions, M as TRANSCRIBER_SAMPLE_RATE, Mt as PeopleMedia, N as TranscriberApi, Nt as ModerationApi, O as getAppContext, Ot as LocaleMessages, P as TranscriberModel, Pt as ModerationRole, Q as UsersItemProps, Qt as PeerStream, R as manifestSchema, Rt as MediaState, S as computedComponents, Sn as union, St as AppShortcutHold, T as menuSectionItems, Tn as LogLevelAliasType, Tt as AppPluginContextApi, U as AppLeaveGuard, Ut as OpenPeerDataChannel, V as AppComponentSidebar, Vt as AppEmitter, Wt as PeerDataChannel, X as StageTileItem, Xt as RoomState, Y as AppPluginContext, Yt as RoomRejectReason, Z as StageTileProps, Zt as ConnectionRoute, _ as setupFileTransport, _n as record, _t as StageFileTarget, a as SyncMapRule, an as any, at as StageDocument, b as deviceStorage, bn as stringLiterals, bt as AppShortcut, c as SyncStringRule, cn as double, ct as SyncGuardContext, d as StreamViewSlot, dn as int, dt as SyncSnapshot, en as RoomVisitorEvents, et as RoomVisitorState, f as PointerLayer, fn as literal, ft as SyncSnapshotObject, g as FileTransportOptions, gn as real, gt as StageFileOpenOptions, h as FileTransport, hn as object, ht as StageFileInfo, i as SyncFieldRule, in as Type, it as StageDocOpenOptions, j as TRANSCRIBER_MAX_SECONDS, jt as PeopleApi, k as TranslatorApi, kt as LocaleSource, l as createSyncGuard, ln as float, lt as SyncOrigin, m as PointerSize, mn as number, mt as AppDocumentFiles, n as SYNC_GUARD_STRING_MAX, nn as TrackStats, nt as STAGE_LAYOUT_DEFAULT, o as SyncNumberRule, on as array, ot as SyncApi, p as PointerFit, pn as none, pt as SyncedObject, q as AppNotice, qt as RoomEvents, r as SyncBooleanRule, rn as Infer, rt as StageApi, s as SyncScalarRule, sn as boolean, st as SyncChange, t as SYNC_GUARD_KEYS_MAX, tn as SendParameters, tt as SpeakerState, u as StreamView, un as func, ut as SyncReceiveGuard, v as DeviceStorageLike, vn as rpc, vt as StageFilesApi, w as computedStageLayouts, wn as DisposerFunction, wt as AppPluginBase, x as chooseStageLayout, xn as tuple, xt as AppShortcutEntry, y as deviceRemembered, yn as string, yt as AppKeyTarget, z as AppComponent, zt as ProcessedVideoTrack } from "./plugin-Dw_dfwDV.js";
 export declare function Logger(name?: string, level?: LogLevelAliasType): LoggerInterface;
+declare namespace z_collection_d_exports {
+  export { any, array, boolean, double, stringLiterals as enum, float, func, Infer as infer, int, literal, none, number, object, real, record, rpc, string, tuple, Type as type, union };
+}
 /**
  * Generate a short, collision-resistant identifier of `len` base62 characters,
  * each drawn **uniformly** from the 62-symbol alphabet (~5.95 bits/char, so
@@ -62,6 +65,60 @@ export declare function documentSyncId(type: string, docId?: string): string;
  */
 export declare function announce(text: string): void;
 /**
+ * Error boundary around components of other plugins (a document, a tile
+ * decoration, a whole layout): one that fails while rendering is replaced
+ * by `fallback`, or by nothing with `silent`, instead of breaking the rest
+ * of the room. The error is logged with `name`.
+ *
+ * @example
+ * ```vue
+ * <PluginErrorBoundary v-for="c in decorations" :key="c.name" :name="c.name" silent>
+ *   <component :is="c.component" v-bind="tile" />
+ * </PluginErrorBoundary>
+ * ```
+ */
+export declare const PluginErrorBoundary: import("vue").DefineComponent<import("vue").ExtractPropTypes<{
+  /** For the log, e.g. the plugin or component name */
+  name: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Text shown in place of the failed content (translated) */
+  fallback: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Show nothing in place of the failed content */
+  silent: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+}>, () => import("vue").VNode<import("vue").RendererNode, import("vue").RendererElement, {
+  [key: string]: any;
+}> | import("vue").VNode<import("vue").RendererNode, import("vue").RendererElement, {
+  [key: string]: any;
+}>[] | null | undefined, {}, {}, {}, import("vue").ComponentOptionsMixin, import("vue").ComponentOptionsMixin, {}, string, import("vue").PublicProps, Readonly<import("vue").ExtractPropTypes<{
+  /** For the log, e.g. the plugin or component name */
+  name: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Text shown in place of the failed content (translated) */
+  fallback: {
+    type: StringConstructor;
+    default: undefined;
+  };
+  /** Show nothing in place of the failed content */
+  silent: {
+    type: BooleanConstructor;
+    default: boolean;
+  };
+}>> & Readonly<{}>, {
+  name: string;
+  fallback: string;
+  silent: boolean;
+}, {}, {}, {}, string, import("vue").ComponentProvideOptions, true, {}, any>;
+/**
  * Reads byte ranges of a remote file in fixed blocks: caches the most recent
  * blocks (seeking back costs nothing), fetches a few blocks ahead of every
  * read (playback rarely waits), and asks for each block only once, however
@@ -95,6 +152,15 @@ interface VirtualFileSource {
    * while the file is played; may be slow (e.g. fetched from a peer).
    */
   read: (start: number, end: number) => Promise<Uint8Array | ArrayBuffer>;
+  /**
+   * Paces buffering ahead: resolves when bytes from `start` on are wanted.
+   * Asked only when the media element reads on after a shortened response
+   * (at most `VIRTUAL_FILE_MAX_RESPONSE` each), never for a seek or the
+   * first request. Without it the element buffers as far as its cache
+   * allows - Firefox the whole file. The worker stops waiting after two
+   * minutes.
+   */
+  whenWanted?: (start: number) => Promise<void>;
 }
 /** A file served by the service worker, see `serveVirtualFile()` */
 interface VirtualFile {
@@ -109,9 +175,13 @@ interface VirtualFile {
  * piece from a peer. The media element asks for byte ranges as it plays and
  * seeks; `source.read()` is called for exactly those.
  *
+ * An uncontrolled page with a registered worker (first visit, hard reload)
+ * is taken over by the worker first, which may take a few seconds.
+ *
  * Resolves `undefined` where this is not possible: no service worker
- * controls the page (first visit, private mode, development build) or the
- * active one predates this feature. Fall back to a whole-file `Blob` URL then.
+ * (private mode, development build, the worker does not take control in
+ * time) or the active one predates this feature. Fall back to a whole-file
+ * `Blob` URL then.
  *
  * The file is served while the page is open and until `dispose()`.
  *
@@ -122,4 +192,4 @@ interface VirtualFile {
  * ```
  */
 export declare function serveVirtualFile(source: VirtualFileSource): Promise<VirtualFile | undefined>;
-export { type AppComponent, type AppComponentPlacement, type AppComponentSidebar, type AppDocumentFiles, type AppEmitter, type AppGlobalContext, type AppMenuItem, type AppMenuSection, type AppNotice, AppPlugin, AppPluginBase, type AppPluginContext, type AppPluginContextApi, type AppShortcut, type AppShortcutEntry, type AppShortcutHold, type BriefingTypeMetaExtensions, type ConnectionRoute, type DeviceStorageLike, type DisposerFunction, type FileTransport, type FileTransportOptions, type LocaleMessages, type LocaleSource, type LoggerInterface, type MediaManager, type MediaManagerDeviceInfo, type MediaStartOptions, type MediaState, type ModerationApi, type ModerationRole, type OpenPeerDataChannel, type PeerDataChannel, type PeerDataChannelEvents, type PeerStream, type PluginLocales, type PointerApi, type PointerFit, PointerLayer, type PointerSize, type ProcessedVideoTrack, type RangeReader, type RangeReaderOptions, type Room, type RoomEvents, type RoomMode, type RoomPanes, type RoomState, type RoomVisitor, type RoomVisitorEvents, type RoomVisitorState, type SendParameters, type StageFileInfo, type StageFilesApi, type StageTileItem, type StageTileProps, type StreamKind, type SyncApi, type SyncedObject, TRANSCRIBER_MAX_SECONDS, TRANSCRIBER_SAMPLE_RATE, type TrackStats, type TranscriberApi, type TranscriberModel, type TranscriberResult, type TranscriberStatus, type Type, type UseDisposeWithUtils, type UsersItemProps, type VideoProcessor, type VideoView, type VirtualFile, type VirtualFileSource, computedComponents, deviceRemembered, deviceStorage, getAppContext, manifestSchema, menuSectionItems, pluginTypeMeta, setupFileTransport, z_collection_d_exports as z };
+export { type AppComponent, type AppComponentPlacement, type AppComponentSidebar, type AppDocumentFiles, type AppEmitter, type AppGlobalContext, type AppKeyTarget, type AppLeaveGuard, type AppMenuItem, type AppMenuSection, type AppNotice, AppPlugin, AppPluginBase, type AppPluginContext, type AppPluginContextApi, type AppShortcut, type AppShortcutEntry, type AppShortcutHold, type AppShortcutsApi, type BriefingTypeMetaExtensions, type ConnectionRoute, type DeviceStorageLike, type DisposerFunction, type FileTransport, type FileTransportOptions, type LocaleMessages, type LocaleSource, type LoggerInterface, type MediaManager, type MediaManagerDeviceInfo, type MediaStartOptions, type MediaState, type ModerationApi, type ModerationRole, type OpenPeerDataChannel, type PeerDataChannel, type PeerDataChannelEvents, type PeerStream, type PeopleApi, type PeopleMedia, type PluginLocales, type PointerApi, type PointerFit, PointerLayer, type PointerSize, type ProcessedVideoTrack, type RangeReader, type RangeReaderOptions, type Room, type RoomEvents, type RoomMode, type RoomPanes, type RoomRejectReason, type RoomState, type RoomVisitor, type RoomVisitorEvents, type RoomVisitorState, STAGE_LAYOUT_DEFAULT, SYNC_GUARD_KEYS_MAX, SYNC_GUARD_STRING_MAX, type SendParameters, type SpeakerState, type StageApi, type StageDocOpenOptions, type StageDocument, type StageFileInfo, type StageFileOpenOptions, type StageFileTarget, type StageFilesApi, type StageTileItem, type StageTileProps, type StreamKind, StreamView, type StreamViewSlot, type SyncApi, type SyncBooleanRule, type SyncChange, type SyncFieldRule, type SyncGuardContext, type SyncMapRule, type SyncNumberRule, type SyncOrigin, type SyncReceiveGuard, type SyncScalarRule, type SyncSnapshot, type SyncSnapshotObject, type SyncStringRule, type SyncedObject, TRANSCRIBER_MAX_SECONDS, TRANSCRIBER_SAMPLE_RATE, type TrackStats, type TranscriberApi, type TranscriberModel, type TranscriberResult, type TranscriberStatus, type TranslatorApi, type TranslatorPair, type Type, type UseDisposeWithUtils, type UsersItemProps, type VideoProcessor, type VideoView, type VirtualFile, type VirtualFileSource, chooseStageLayout, computedComponents, computedStageLayout, computedStageLayouts, createSyncGuard, deviceRemembered, deviceStorage, getAppContext, manifestSchema, menuSectionItems, menuShortcut, pluginTypeMeta, setupFileTransport, tooltipShortcut, z_collection_d_exports as z };

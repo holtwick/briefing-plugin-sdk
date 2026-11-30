@@ -13,6 +13,8 @@
   height: 100%;
   padding: 1rem;
   box-sizing: border-box;
+  /* A stage tile is dark behind cameras: a document brings its own surface */
+  background: var(--page-bg, #fff);
   color: var(--fg, #222);
   text-align: center;
 }
