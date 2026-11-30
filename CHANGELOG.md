@@ -2,7 +2,7 @@
 
 Versions follow semver: removing or renaming an export is a major version, adding one a minor version.
 
-## Unreleased
+## 0.2.0 - 2026-11-30
 
 - Fix: a `presentation` component without `name` (as in the README and the template) showed in the stage menu but opened nothing. Its document type now defaults to the plugin's name.
 - Template: the counter brings its own surface; on the dark stage tile its text was hardly readable.
