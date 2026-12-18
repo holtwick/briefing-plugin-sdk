@@ -15,39 +15,46 @@ const TEMPLATE_ID = 'com.example.my-plugin'
 const TEMPLATE_NAME = 'My plugin'
 
 function usage(code = 1) {
-  process.stdout.write(`Usage: npx briefing-plugin-sdk create <folder> [--id com.example.name] [--name "Display name"]\n`)
+  process.stdout.write(
+    `Usage: npx briefing-plugin-sdk create <folder> [--id com.example.name] [--name "Display name"]\n`,
+  )
   process.exit(code)
 }
 
 function option(args, name) {
   const i = args.indexOf(name)
-  if (i < 0)
-    return undefined
+  if (i < 0) return undefined
   const value = args[i + 1]
   args.splice(i, 2)
   return value
 }
 
 const args = process.argv.slice(2)
-if (args[0] === '--help' || args[0] === '-h')
-  usage(0)
-if (args[0] !== 'create')
-  usage()
+if (args[0] === '--help' || args[0] === '-h') usage(0)
+if (args[0] !== 'create') usage()
 args.shift()
 const id = option(args, '--id')
 const name = option(args, '--name')
 const folder = args[0]
-if (!folder)
-  usage()
+if (!folder) usage()
 
 const target = resolve(folder)
-const slug = basename(target).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'plugin'
+const slug =
+  basename(target)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'plugin'
 const pluginId = id ?? `com.example.${slug}`
 if (!/^[a-z0-9][\w.-]*$/i.test(pluginId) || !pluginId.includes('.')) {
   console.error(`Not a plugin id: ${pluginId} (reverse domain, like com.example.${slug})`)
   process.exit(1)
 }
-const displayName = name ?? slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+const displayName =
+  name ??
+  slug
+    .split('-')
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
 if (existsSync(target) && readdirSync(target).length) {
   console.error(`${target} exists and is not empty`)
   process.exit(1)
@@ -66,12 +73,10 @@ function walk(dir) {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) {
       walk(path)
-    }
-    else if (TEXT.test(entry.name)) {
+    } else if (TEXT.test(entry.name)) {
       const text = readFileSync(path, 'utf8')
       const next = text.replaceAll(TEMPLATE_ID, pluginId).replaceAll(TEMPLATE_NAME, displayName)
-      if (next !== text)
-        writeFileSync(path, next)
+      if (next !== text) writeFileSync(path, next)
     }
   }
 }
@@ -87,8 +92,7 @@ writeFileSync(projectPkgFile, `${JSON.stringify(projectPkg, null, 2)}\n`)
 // npm leaves dot files out of published packages
 writeFileSync(join(target, '.gitignore'), 'node_modules/\ndist/\n')
 const agents = join(pkgDir, 'AGENTS.md')
-if (existsSync(agents) && !existsSync(join(target, 'AGENTS.md')))
-  cpSync(agents, join(target, 'AGENTS.md'))
+if (existsSync(agents) && !existsSync(join(target, 'AGENTS.md'))) cpSync(agents, join(target, 'AGENTS.md'))
 if (!existsSync(join(target, 'CLAUDE.md')))
   writeFileSync(join(target, 'CLAUDE.md'), 'Read and follow [AGENTS.md](AGENTS.md).\n')
 

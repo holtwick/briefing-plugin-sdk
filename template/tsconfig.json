@@ -2,18 +2,12 @@
   "compilerOptions": {
     "target": "ESNext",
     "jsx": "react-jsx",
-    "lib": [
-      "ESNext",
-      "DOM",
-      "DOM.Iterable"
-    ],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "useDefineForClassFields": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "paths": {
-      "@/*": [
-        "./src/*"
-      ]
+      "@/*": ["./src/*"]
     },
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
@@ -21,6 +15,7 @@
     "checkJs": false,
     "strict": true,
     "noImplicitAny": true,
+    "noEmit": true,
     "sourceMap": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
@@ -36,9 +31,5 @@
     "vitest-setup.ts",
     "*.config.ts"
   ],
-  "exclude": [
-    "node_modules/**",
-    "**/_archive/**",
-    "_archive/**"
-  ]
+  "exclude": ["node_modules/**", "**/_archive/**", "_archive/**"]
 }

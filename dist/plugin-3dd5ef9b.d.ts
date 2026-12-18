@@ -752,6 +752,17 @@ interface RoomVisitor extends Emitter<RoomVisitorEvents> {
   getRpc: <LocalFunctions>(label: string, functions: LocalFunctions) => RPCReturn<LocalFunctions>;
   /** Raw message channel with this peer, encrypted, named `label` */
   getDataChannel: (label: string) => Channel;
+  /**
+   * Direct connection in a room with an extra end-to-end layer on its data
+   * (a quantum-safe room): whoever sends over an `RTCDataChannel` of its own
+   * (`createDataChannel`) passes every payload through it, on top of its own
+   * encryption - `label` names the use. `getRpc`/`getDataChannel` do so
+   * themselves. Absent otherwise.
+   */
+  readonly dataLayer?: {
+    encrypt: (label: string, data: Uint8Array) => Promise<Uint8Array>;
+    decrypt: (label: string, data: Uint8Array) => Promise<Uint8Array>;
+  };
   createDataChannel: (label: string, options?: RTCDataChannelInit) => RTCDataChannel | undefined;
   setStream: (stream?: MediaStream, name?: string) => void;
   /**
@@ -880,6 +891,13 @@ interface Room extends Emitter<RoomEvents> {
    * without it show no traffic.
    */
   getTraffic?: () => Promise<RoomTraffic>;
+  /**
+   * How the connection to a media server (LiveKit) runs, from its peer
+   * connections (see `ConnectionRoute`): `relay` if one of them goes through
+   * a TURN server. `undefined` without a media server (direct connections,
+   * see `RoomVisitor.getConnectionRoute`) or while not connected.
+   */
+  getServerRoute?: () => Promise<ConnectionRoute | undefined>;
   /**
    * Drop a peer and refuse it for the rest of this room session: its
    * connection is closed, its join verifications fail, its key exchange
@@ -1097,6 +1115,15 @@ declare global {
      * keeps sending at full quality.
      */
     appReportVideoView: (view: VideoView) => void;
+    /**
+     * The highest frame rate the receivers currently take of the local
+     * stream `name`, from their send hints (`video-adapt`): e.g. 15 when
+     * everybody shows the camera as a thumbnail. `undefined` = no limit
+     * known, someone takes the full rate. A plugin that processes the
+     * camera (`background`) may then work at that rate instead of the
+     * camera's. Emitted on change only; nobody emitting means no limit.
+     */
+    appVideoSendFramerate: (name: string, maxFramerate: number | undefined) => void;
     /** Internal: i18n changes */
     i18nEvent: (info: any) => void;
   }
@@ -1126,6 +1153,16 @@ interface ProcessedVideoTrack {
 type VideoProcessor = (camera: MediaStreamTrack, context: {
   fail: () => void;
 }) => Promise<ProcessedVideoTrack | undefined>;
+/** How the camera is opened while a `VideoProcessor` is set */
+interface VideoProcessorOptions {
+  /**
+   * Ask the camera for at most this many rows while the processor is set,
+   * when the processor makes no use of more (a background effect sends at
+   * most 720p). The chosen quality and the operator's limit still apply
+   * below it; removing the processor restores the chosen quality.
+   */
+  maxCaptureHeight?: number;
+}
 /** Controls the local camera and microphone (`state.media.manager`) */
 interface MediaManager {
   /** Acquire what is asked for (default both); tracks already running are kept. */
@@ -1149,8 +1186,21 @@ interface MediaManager {
    * Process the camera before it is sent, see `VideoProcessor`; `undefined`
    * removes it. One processor at a time, the last one set wins. Setting the
    * same function again applies it anew (e.g. after its options changed).
+   * `options` (optional, ignored before 2026-12-04) may cap the camera
+   * while the processor is set, see `VideoProcessorOptions`.
    */
-  setVideoProcessor?: (processor?: VideoProcessor) => Promise<void>;
+  setVideoProcessor?: (processor?: VideoProcessor, options?: VideoProcessorOptions) => Promise<void>;
+  /**
+   * Capture the camera with at most `limit` (rows, frames per second) while
+   * it is set under `key`; `undefined` removes it. Several keys may hold a
+   * limit at once, the strictest one applies, never above the chosen
+   * quality. A running camera takes a change at once, without being opened
+   * again. Missing before 2026-12-11.
+   */
+  setCaptureLimit?: (key: string, limit?: {
+    maxHeight?: number;
+    maxFrameRate?: number;
+  }) => Promise<void>;
   /**
    * A second track of the microphone in use, without the browser's
    * processing (no echo cancellation, noise suppression or automatic gain),
@@ -1522,155 +1572,6 @@ declare global {
   }
 }
 /**
- * Files a stage document type shows (`AppComponent.files`, placement
- * `presentation`). A file dropped on the room window, picked with "Open
- * file" in the stage menu or sent to the stage from the chat opens a new
- * document of a type that takes it; when several do, the participant
- * chooses. A file matches by extension or by MIME type.
- */
-interface AppDocumentFiles {
-  /** File name extensions, lower case and without the dot, e.g. `['gpx']` */
-  extensions?: string[];
-  /** MIME types, `video/*` for a whole group. Received files may carry no or a generic type: list the extensions too */
-  types?: string[];
-  /** Bytes; a larger file is not offered to this document type */
-  maxSize?: number;
-  /**
-   * What opening the file does, as i18n key, shown when several document
-   * types take the file (e.g. "Present" and "Fill in" for a PDF). Default:
-   * the component's `title`
-   */
-  action?: string;
-  /**
-   * How well this document type suits the file, read from its content
-   * (e.g. a Markdown deck vs. a plain note): asked when several document
-   * types take the file, the clearly best rated one is offered as the
-   * suggestion. Higher is better; missing, failing or `0` says nothing.
-   */
-  rate?: (file: File) => number | Promise<number>;
-  /**
-   * Takes several files at once: files dropped or picked together that
-   * this type takes (at least two) open as one document, e.g. a photo
-   * album. The component gets them with `StageFilesApi.takeAll`; `take`
-   * returns the first. Files no such type takes open one by one as before.
-   */
-  multiple?: boolean;
-  /**
-   * Extensions (lower case, without the dot) of files that belong to a file
-   * of this type and open no document of their own, e.g. `['srt', 'vtt']`
-   * for the subtitles of a video. Dropped or picked together with such a
-   * file, they go to its document (`StageFilesApi.takeAll`, after the
-   * file); with several, each to the one whose name it starts with
-   * (`movie.de.srt` to `movie.mp4`), else to the first. Alone they open as
-   * any other file. Missing on Briefing before 2026-11-24: ignored there.
-   */
-  companions?: string[];
-}
-/** A file as far as matching goes: name, MIME type and size */
-interface StageFileInfo {
-  name: string;
-  type?: string;
-  size?: number;
-}
-/** How `StageFilesApi.open` opens a file */
-interface StageFileOpenOptions {
-  /** Open as this document type without asking (one that takes the file) */
-  type?: string;
-  /**
-   * Close this document once the new one is open: the same file shown as
-   * another document type ("Show as page" in a presentation)
-   */
-  replace?: string;
-  /**
-   * Also offer the other targets (`addTarget`), e.g. "Send in the chat",
-   * as for a file dropped on the room window. The participant is then
-   * always asked, sending a file to the others is not done in passing.
-   * Ignored with `type`
-   */
-  targets?: boolean;
-}
-/**
- * Somewhere else a file dropped on the room window can go besides a stage
- * document, offered next to the document types (`StageFilesApi.addTarget`),
- * e.g. the chat
- */
-interface StageFileTarget {
-  /** Unique among the targets */
-  name: string;
-  /** What taking the file does, as i18n key (e.g. "Send in the chat") */
-  action: string;
-  /** Whether it takes this file now; default: every file */
-  accepts?: (file: StageFileInfo) => boolean;
-  /** Takes the file the participant chose to give it */
-  take: (file: File) => void | Promise<void>;
-}
-/**
- * Showing files on the stage (`state.stageFiles`), provided by the `stage`
- * plugin while in a room. Document components take the file they were
- * opened for with `take(docId)`; other plugins (e.g. the chat) offer
- * "Show on stage" for files `typesFor` knows.
- */
-interface StageFilesApi {
-  /** Names of the document types that show this file; empty if none, or if the participant may not open documents */
-  typesFor: (file: StageFileInfo) => string[];
-  /**
-   * Opens a new document for the file, of the only matching type, of
-   * `opt.type`, or of the one the participant chooses. Resolves the document id, `undefined` if
-   * nothing was opened (no match, canceled, document limit, no permission)
-   */
-  open: (file: File, opt?: StageFileOpenOptions) => Promise<string | undefined>;
-  /**
-   * Opens files dropped or picked together: those a document type with
-   * `files.multiple` takes (at least two) as one document of that type -
-   * asked once for all of them -, every other file with `open`. `opt.type`
-   * and `opt.replace` are ignored
-   */
-  openAll: (files: File[], opt?: StageFileOpenOptions) => Promise<void>;
-  /**
-   * For the component of a document opened by `open`: the file to show,
-   * once - the next call returns `undefined`. Share it as if the
-   * participant had picked it in the document.
-   */
-  take: (docId?: string) => File | undefined;
-  /**
-   * Like `take`, but all files the document was opened for (several with
-   * `files.multiple`, see `openAll`; companions after the file they came
-   * with, `files.companions`), once. Missing on Briefing before
-   * 2026-10-31: fall back to `take`
-   */
-  takeAll?: (docId?: string) => File[];
-  /**
-   * Gives `files` to the component of document `docId` (`take`/`takeAll`)
-   * before it mounts, as if it had been opened for them, e.g. a document
-   * opened from the library or a prepared one shown to everybody. Missing
-   * on Briefing before 2026-10-31
-   */
-  hand?: (docId: string, files: File[]) => void;
-  /**
-   * For document components: the files this document shows from this
-   * device (picked here, taken with `take`), complete, so they can be
-   * shared again with a copy of the document - prepared ones shown to
-   * everybody, documents saved to the library. Call it whenever they
-   * change, `[]` when none; the component then takes them again with
-   * `take`/`takeAll` and shares them as if picked. Missing on Briefing
-   * before 2026-10-31: call it as `stageFiles.hold?.(docId, files)`
-   */
-  hold?: (docId: string, files: File[]) => void;
-  /** The files document `docId` holds (`hold`); missing on Briefing before 2026-10-31 */
-  heldFiles?: (docId: string) => File[];
-  /**
-   * Offers another target for files dropped on the room window (`open`
-   * with `targets`) while in this room. Returns the function to remove it
-   */
-  addTarget: (target: StageFileTarget) => () => void;
-}
-declare global {
-  interface AppState {
-    /** Showing files on the stage, set by the `stage` plugin while in a room */
-    stageFiles?: StageFilesApi;
-  }
-}
-/**
  * One change of a shared object as it arrives from a peer: a diff merged per
  * field by Lamport time (`time`) with the author id (`cid`) as tiebreak.
  * `null` values delete, records merge recursively.
@@ -1946,6 +1847,155 @@ interface StageApi {
   setDocTitle?: (docId: string, title?: string) => void;
   /** The name to show: given for everybody (`StageDocument.title`), else set with `setDocTitle`; missing on Briefing before 2026-11-26 */
   docTitle?: (docId: string) => string | undefined;
+}
+/**
+ * Files a stage document type shows (`AppComponent.files`, placement
+ * `presentation`). A file dropped on the room window, picked with "Open
+ * file" in the stage menu or sent to the stage from the chat opens a new
+ * document of a type that takes it; when several do, the participant
+ * chooses. A file matches by extension or by MIME type.
+ */
+interface AppDocumentFiles {
+  /** File name extensions, lower case and without the dot, e.g. `['gpx']` */
+  extensions?: string[];
+  /** MIME types, `video/*` for a whole group. Received files may carry no or a generic type: list the extensions too */
+  types?: string[];
+  /** Bytes; a larger file is not offered to this document type */
+  maxSize?: number;
+  /**
+   * What opening the file does, as i18n key, shown when several document
+   * types take the file (e.g. "Present" and "Fill in" for a PDF). Default:
+   * the component's `title`
+   */
+  action?: string;
+  /**
+   * How well this document type suits the file, read from its content
+   * (e.g. a Markdown deck vs. a plain note): asked when several document
+   * types take the file, the clearly best rated one is offered as the
+   * suggestion. Higher is better; missing, failing or `0` says nothing.
+   */
+  rate?: (file: File) => number | Promise<number>;
+  /**
+   * Takes several files at once: files dropped or picked together that
+   * this type takes (at least two) open as one document, e.g. a photo
+   * album. The component gets them with `StageFilesApi.takeAll`; `take`
+   * returns the first. Files no such type takes open one by one as before.
+   */
+  multiple?: boolean;
+  /**
+   * Extensions (lower case, without the dot) of files that belong to a file
+   * of this type and open no document of their own, e.g. `['srt', 'vtt']`
+   * for the subtitles of a video. Dropped or picked together with such a
+   * file, they go to its document (`StageFilesApi.takeAll`, after the
+   * file); with several, each to the one whose name it starts with
+   * (`movie.de.srt` to `movie.mp4`), else to the first. Alone they open as
+   * any other file. Missing on Briefing before 2026-11-24: ignored there.
+   */
+  companions?: string[];
+}
+/** A file as far as matching goes: name, MIME type and size */
+interface StageFileInfo {
+  name: string;
+  type?: string;
+  size?: number;
+}
+/** How `StageFilesApi.open` opens a file */
+interface StageFileOpenOptions {
+  /** Open as this document type without asking (one that takes the file) */
+  type?: string;
+  /**
+   * Close this document once the new one is open: the same file shown as
+   * another document type ("Show as page" in a presentation)
+   */
+  replace?: string;
+  /**
+   * Also offer the other targets (`addTarget`), e.g. "Send in the chat",
+   * as for a file dropped on the room window. The participant is then
+   * always asked, sending a file to the others is not done in passing.
+   * Ignored with `type`
+   */
+  targets?: boolean;
+}
+/**
+ * Somewhere else a file dropped on the room window can go besides a stage
+ * document, offered next to the document types (`StageFilesApi.addTarget`),
+ * e.g. the chat
+ */
+interface StageFileTarget {
+  /** Unique among the targets */
+  name: string;
+  /** What taking the file does, as i18n key (e.g. "Send in the chat") */
+  action: string;
+  /** Whether it takes this file now; default: every file */
+  accepts?: (file: StageFileInfo) => boolean;
+  /** Takes the file the participant chose to give it */
+  take: (file: File) => void | Promise<void>;
+}
+/**
+ * Showing files on the stage (`state.stageFiles`), provided by the `stage`
+ * plugin while in a room. Document components take the file they were
+ * opened for with `take(docId)`; other plugins (e.g. the chat) offer
+ * "Show on stage" for files `typesFor` knows.
+ */
+interface StageFilesApi {
+  /** Names of the document types that show this file; empty if none, or if the participant may not open documents */
+  typesFor: (file: StageFileInfo) => string[];
+  /**
+   * Opens a new document for the file, of the only matching type, of
+   * `opt.type`, or of the one the participant chooses. Resolves the document id, `undefined` if
+   * nothing was opened (no match, canceled, document limit, no permission)
+   */
+  open: (file: File, opt?: StageFileOpenOptions) => Promise<string | undefined>;
+  /**
+   * Opens files dropped or picked together: those a document type with
+   * `files.multiple` takes (at least two) as one document of that type -
+   * asked once for all of them -, every other file with `open`. `opt.type`
+   * and `opt.replace` are ignored
+   */
+  openAll: (files: File[], opt?: StageFileOpenOptions) => Promise<void>;
+  /**
+   * For the component of a document opened by `open`: the file to show,
+   * once - the next call returns `undefined`. Share it as if the
+   * participant had picked it in the document.
+   */
+  take: (docId?: string) => File | undefined;
+  /**
+   * Like `take`, but all files the document was opened for (several with
+   * `files.multiple`, see `openAll`; companions after the file they came
+   * with, `files.companions`), once. Missing on Briefing before
+   * 2026-10-31: fall back to `take`
+   */
+  takeAll?: (docId?: string) => File[];
+  /**
+   * Gives `files` to the component of document `docId` (`take`/`takeAll`)
+   * before it mounts, as if it had been opened for them, e.g. a document
+   * opened from the library or a prepared one shown to everybody. Missing
+   * on Briefing before 2026-10-31
+   */
+  hand?: (docId: string, files: File[]) => void;
+  /**
+   * For document components: the files this document shows from this
+   * device (picked here, taken with `take`), complete, so they can be
+   * shared again with a copy of the document - prepared ones shown to
+   * everybody, documents saved to the library. Call it whenever they
+   * change, `[]` when none; the component then takes them again with
+   * `take`/`takeAll` and shares them as if picked. Missing on Briefing
+   * before 2026-10-31: call it as `stageFiles.hold?.(docId, files)`
+   */
+  hold?: (docId: string, files: File[]) => void;
+  /** The files document `docId` holds (`hold`); missing on Briefing before 2026-10-31 */
+  heldFiles?: (docId: string) => File[];
+  /**
+   * Offers another target for files dropped on the room window (`open`
+   * with `targets`) while in this room. Returns the function to remove it
+   */
+  addTarget: (target: StageFileTarget) => () => void;
+}
+declare global {
+  interface AppState {
+    /** Showing files on the stage, set by the `stage` plugin while in a room */
+    stageFiles?: StageFilesApi;
+  }
 }
 /**
  * Who is speaking, measured by each client itself from the audio it plays
@@ -2308,11 +2358,20 @@ interface AppComponentSimple extends AppComponentBasic {
    * Start page, options for the new room right below the big start button,
    * holding for it and "Start as chat" alike (e.g. "Moderated", plugin
    * `moderation`). To change the room both links open, inject
-   * `startRoomSecretKey` (`@/lib/start-room-name`) and replace its password.
+   * `startRoomSecretKey` (`@/lib/start-room-name`) and wrap its password
+   * (`wrap`); several options add up.
    */
   'welcome-options' |
   /** Start page between room name input and footer. Used by "history" plugin. */
   'welcome-middle' |
+  /**
+   * The layout of the whole start page, replacing the built-in one (e.g.
+   * `briefing-airmail`). One component; it calls `useStartPage()`
+   * (`@/lib/use-start-page`) for room name, password and start links, and
+   * renders the slots of `app-start.vue` (`label`, `secondary`, `middle`,
+   * `footer` with `thirdParty`, `help`) plus the `welcome-*` placements.
+   */
+  'start-layout' |
   /**
    * Start page and lobby, small controls in the top right corner, e.g. the
    * language (`i18n`) and light or dark (`settings`). Render one icon
@@ -3281,4 +3340,4 @@ type SyncFieldRule = SyncScalarRule | SyncMapRule;
  * ```
  */
 declare function createSyncGuard(fields: Record<string, SyncFieldRule>): SyncReceiveGuard;
-export { RoomPanes as $, RoomVisitor as $t, TranslatorPair as A, PluginLocales as At, AppComponentPlacement as B, VideoProcessor as Bt, computedStageLayout as C, UseDisposeWithUtils as Cn, AppShortcutsApi as Ct, tooltipShortcut as D, pluginTypeMeta as Dt, menuShortcut as E, LoggerInterface as En, BriefingTypeMetaExtensions as Et, TranscriberResult as F, MediaManager as Ft, AppMenuItem as G, PeerDataChannelEvents as Gt, AppGlobalContext as H, VideoView as Ht, TranscriberStatus as I, MediaManagerDeviceInfo as It, AppPlugin as J, RoomMode as Jt, AppMenuSection as K, Room as Kt, PointerApi as L, MediaStartOptions as Lt, TRANSCRIBER_SAMPLE_RATE as M, PeopleMedia as Mt, TranscriberApi as N, ModerationApi as Nt, getAppContext as O, LocaleMessages as Ot, TranscriberModel as P, ModerationRole as Pt, UsersItemProps as Q, PeerStream as Qt, manifestSchema as R, MediaState as Rt, computedComponents as S, union as Sn, AppShortcutHold as St, menuSectionItems as T, LogLevelAliasType as Tn, AppPluginContextApi as Tt, AppLeaveGuard as U, OpenPeerDataChannel as Ut, AppComponentSidebar as V, AppEmitter as Vt, AppLeaveGuardEntry as W, PeerDataChannel as Wt, StageTileItem as X, RoomState as Xt, AppPluginContext as Y, RoomRejectReason as Yt, StageTileProps as Z, ConnectionRoute as Zt, setupFileTransport as _, record as _n, StageFileTarget as _t, SyncMapRule as a, any as an, StageDocument as at, deviceStorage as b, stringLiterals as bn, AppShortcut as bt, SyncStringRule as c, double as cn, SyncGuardContext as ct, StreamViewSlot as d, int as dn, SyncSnapshot as dt, RoomVisitorEvents as en, RoomVisitorState as et, PointerLayer as f, literal as fn, SyncSnapshotObject as ft, FileTransportOptions as g, real as gn, StageFileOpenOptions as gt, FileTransport as h, object as hn, StageFileInfo as ht, SyncFieldRule as i, Type as in, StageDocOpenOptions as it, TRANSCRIBER_MAX_SECONDS as j, PeopleApi as jt, TranslatorApi as k, LocaleSource as kt, createSyncGuard as l, float as ln, SyncOrigin as lt, PointerSize as m, number as mn, AppDocumentFiles as mt, SYNC_GUARD_STRING_MAX as n, TrackStats as nn, STAGE_LAYOUT_DEFAULT as nt, SyncNumberRule as o, array as on, SyncApi as ot, PointerFit as p, none as pn, SyncedObject as pt, AppNotice as q, RoomEvents as qt, SyncBooleanRule as r, Infer as rn, StageApi as rt, SyncScalarRule as s, boolean as sn, SyncChange as st, SYNC_GUARD_KEYS_MAX as t, SendParameters as tn, SpeakerState as tt, StreamView as u, func as un, SyncReceiveGuard as ut, DeviceStorageLike as v, rpc as vn, StageFilesApi as vt, computedStageLayouts as w, DisposerFunction as wn, AppPluginBase as wt, chooseStageLayout as x, tuple as xn, AppShortcutEntry as xt, deviceRemembered as y, string as yn, AppKeyTarget as yt, AppComponent as z, ProcessedVideoTrack as zt };
+export { RoomPanes as $, PeerStream as $t, TranslatorPair as A, PluginLocales as At, AppComponentPlacement as B, VideoProcessor as Bt, computedStageLayout as C, union as Cn, AppShortcutsApi as Ct, tooltipShortcut as D, LoggerInterface as Dn, pluginTypeMeta as Dt, menuShortcut as E, LogLevelAliasType as En, BriefingTypeMetaExtensions as Et, TranscriberResult as F, MediaManager as Ft, AppMenuItem as G, PeerDataChannel as Gt, AppGlobalContext as H, AppEmitter as Ht, TranscriberStatus as I, MediaManagerDeviceInfo as It, AppPlugin as J, RoomEvents as Jt, AppMenuSection as K, PeerDataChannelEvents as Kt, PointerApi as L, MediaStartOptions as Lt, TRANSCRIBER_SAMPLE_RATE as M, PeopleMedia as Mt, TranscriberApi as N, ModerationApi as Nt, getAppContext as O, LocaleMessages as Ot, TranscriberModel as P, ModerationRole as Pt, UsersItemProps as Q, ConnectionRoute as Qt, manifestSchema as R, MediaState as Rt, computedComponents as S, tuple as Sn, AppShortcutHold as St, menuSectionItems as T, DisposerFunction as Tn, AppPluginContextApi as Tt, AppLeaveGuard as U, VideoView as Ut, AppComponentSidebar as V, VideoProcessorOptions as Vt, AppLeaveGuardEntry as W, OpenPeerDataChannel as Wt, StageTileItem as X, RoomRejectReason as Xt, AppPluginContext as Y, RoomMode as Yt, StageTileProps as Z, RoomState as Zt, setupFileTransport as _, real as _n, SyncSnapshotObject as _t, SyncMapRule as a, Type as an, StageFileTarget as at, deviceStorage as b, string as bn, AppShortcut as bt, SyncStringRule as c, boolean as cn, StageApi as ct, StreamViewSlot as d, func as dn, SyncApi as dt, RoomVisitor as en, RoomVisitorState as et, PointerLayer as f, int as fn, SyncChange as ft, FileTransportOptions as g, object as gn, SyncSnapshot as gt, FileTransport as h, number as hn, SyncReceiveGuard as ht, SyncFieldRule as i, Infer as in, StageFileOpenOptions as it, TRANSCRIBER_MAX_SECONDS as j, PeopleApi as jt, TranslatorApi as k, LocaleSource as kt, createSyncGuard as l, double as ln, StageDocOpenOptions as lt, PointerSize as m, none as mn, SyncOrigin as mt, SYNC_GUARD_STRING_MAX as n, SendParameters as nn, AppDocumentFiles as nt, SyncNumberRule as o, any as on, StageFilesApi as ot, PointerFit as p, literal as pn, SyncGuardContext as pt, AppNotice as q, Room as qt, SyncBooleanRule as r, TrackStats as rn, StageFileInfo as rt, SyncScalarRule as s, array as sn, STAGE_LAYOUT_DEFAULT as st, SYNC_GUARD_KEYS_MAX as t, RoomVisitorEvents as tn, SpeakerState as tt, StreamView as u, float as un, StageDocument as ut, DeviceStorageLike as v, record as vn, SyncedObject as vt, computedStageLayouts as w, UseDisposeWithUtils as wn, AppPluginBase as wt, chooseStageLayout as x, stringLiterals as xn, AppShortcutEntry as xt, deviceRemembered as y, rpc as yn, AppKeyTarget as yt, AppComponent as z, ProcessedVideoTrack as zt };

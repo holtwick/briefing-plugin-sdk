@@ -9,13 +9,13 @@ Third-party plugins run at the operator's own risk: Briefing's principles and pr
 ## Quick start
 
 ```sh
-npx briefing-plugin-sdk create my-plugin
+npm create briefing-plugin my-plugin
 cd my-plugin
 npm install
 npm run dev
 ```
 
-`create` makes a project from the template (an example plugin: a shared counter on stage) with the id `com.example.my-plugin`; `--id` and `--name` set others. `npm run dev` rebuilds the plugin on every change and opens https://beta.brie.fi/_dev, which offers to load it into your browser. After one click on **Load plugin** it runs there, and every new build is loaded by itself. Nothing is uploaded, other participants do not get it, and you need no account or admin access. `BRIEFING_URL=http://localhost:8080 npm run dev` uses another instance (it needs the `devmode` plugin), `BRIEFING_OPEN=0` leaves the browser closed.
+`npm create briefing-plugin` (the same as `npx briefing-plugin-sdk create`) makes a project from the template (an example plugin: a shared counter on stage) with the id `com.example.my-plugin`; `--id` and `--name` set others (after `--`: `npm create briefing-plugin countdown -- --id com.example.countdown`). `npm run dev` rebuilds the plugin on every change and opens https://beta.brie.fi/_dev, which offers to load it into your browser. After one click on **Load plugin** it runs there, and every new build is loaded by itself. Nothing is uploaded, other participants do not get it, and you need no account or admin access. `BRIEFING_URL=http://localhost:8080 npm run dev` uses another instance (it needs the `devmode` plugin), `BRIEFING_OPEN=0` leaves the browser closed.
 
 ## Entry points
 
@@ -72,18 +72,20 @@ Shared state (`app.state.sync.getMO`) can be written by anybody in the room. Say
 import { createSyncGuard, documentSyncId, getAppContext } from 'briefing-plugin-sdk'
 
 const shared = getAppContext().state.sync!.getMO<DocState>(documentSyncId(pluginName, props.docId), {})
-shared.setReceiveGuard?.(createSyncGuard({
-  // The file only as signed by the participant it names as owner
-  file: { type: 'string', signed: true, owner: v => parseFileInfo(v)?.owner },
-  page: { type: 'string', max: 512 },
-  control: { type: 'string', test: v => v === 'owner' || v === 'all' },
-  // One entry per peer, written only by that peer
-  pointers: { type: 'map', byPeer: true, entry: { type: 'string', max: 4096 } },
-}))
+shared.setReceiveGuard?.(
+  createSyncGuard({
+    // The file only as signed by the participant it names as owner
+    file: { type: 'string', signed: true, owner: v => parseFileInfo(v)?.owner },
+    page: { type: 'string', max: 512 },
+    control: { type: 'string', test: v => v === 'owner' || v === 'all' },
+    // One entry per peer, written only by that peer
+    pointers: { type: 'map', byPeer: true, entry: { type: 'string', max: 4096 } },
+  }),
+)
 const doc = shared.value
 
 // Put up a file: signed with our key, so the others take it as ours only
-doc.file = await shared.signValue?.(['file'], info) ?? JSON.stringify(info)
+doc.file = (await shared.signValue?.(['file'], info)) ?? JSON.stringify(info)
 ```
 
 Keep a field one type: a string stays a string (JSON for values that belong together), a record stays a record - a peer turning a scalar into a record would make it unwritable for everybody. For other shapes write the guard yourself (`SyncReceiveGuard`: changes in, allowed changes out; it may be async). Fields that name an author (`owner`, `by`) should be signed: `shared.signEntry?.(path, entry)` / `signValue?.(path, record)` sign with the participant's key, `ctx.verifyEntry?.(path, entry)` / `verifyValue?.(path, value)` in a guard return who signed it. Peer ids are derived from those keys, so a signature holds whether its author is connected or not; unsigned fields can still be passed on in the name of somebody who is not connected. Yjs documents (`getYDoc`) cannot be guarded, a Yjs update names no author. `?.` keeps the plugin running on Briefing before 2026-10 (no guards) and before 2026-10-30 (no signatures).
@@ -112,7 +114,14 @@ The layout gets no props and reads the room from the app state:
 Play every camera and screen with `StreamView`: it plays the sound (autoplay retry, chosen speaker), picks up late tracks and reports the size it is seen at, so the sender sends just enough. Pass `view-size` when the element is scaled by a transform, and `detached` when it is shown outside the page (a picture-in-picture window: still seen while the tab is hidden). Decorations of other plugins come from `computedComponents('stage-tile')`/`('stage-tile-badge')` (props: `StageTileProps`), the entries of a camera's menu from `menuSectionItems(app, 'stage-tile', tile)`. Wrap components of other plugins in `PluginErrorBoundary`, so one failing does not take the room down. The in-tree plugin `bubbles` is a complete example.
 
 ```vue
-<StreamView v-slot="{ videoOff }" :stream="stream" :view-id="id" :peer-id="peerId" :stream-name="streamName" video-class="circle-video">
+<StreamView
+  v-slot="{ videoOff }"
+  :stream="stream"
+  :view-id="id"
+  :peer-id="peerId"
+  :stream-name="streamName"
+  video-class="circle-video"
+>
   <img v-if="videoOff" :src="app.state.people?.iconOf(peerId)" alt="">
 </StreamView>
 ```
@@ -136,7 +145,7 @@ Options: `entry` (default `src/index-client.ts`), `external` (more modules the a
 
 `npm run standalone` (`vite`) runs the plugin without Briefing, with your sources in the browser's developer tools.
 
-To see it inside Briefing without installing anything, run `npm run dev` (the template's `vite build --watch --sourcemap`): besides `dist/` it serves the build on `http://localhost:5199` (to that page only) and opens the developer page of beta.brie.fi (`/_dev`). One click on **Load plugin** runs it in your browser, each new build reloads the page with it, and a running call is entered again. Chrome may ask once whether the page may access devices on your network: allow it. Without the dev server, `/_dev` also takes a build folder (Chrome and Edge keep it and follow new builds; Firefox and Safari read it once). Developer mode needs a normal window (no private mode). It is for testing: a finished plugin is installed by the operator in `/plugins/<id>/` of the instance.
+To see it inside Briefing without installing anything, run `npm run dev` (the template's `vite build --watch --sourcemap`): besides `dist/` it serves the build on `http://127.0.0.1:5199` (to that page only) and opens the developer page of beta.brie.fi (`/_dev`). One click on **Load plugin** runs it in your browser, each new build reloads the page with it, and a running call is entered again. Chrome and Firefox may ask once whether the page may access devices on your network: allow it. Safari and every browser on iPhone and iPad block the dev server as mixed content (plain http on an https page); there only the build folder works. Without the dev server, `/_dev` also takes a build folder (Chrome and Edge keep it and follow new builds; Firefox and Safari read it once). Developer mode needs a normal window (no private mode). It is for testing: a finished plugin is installed by the operator in `/plugins/<id>/` of the instance.
 
 For a full instance of your own, with the admin area and several participants, build into a local one and reload after each change:
 
@@ -156,6 +165,7 @@ docker run -p 8080:8080 \
 
 ```ts
 import { setupTestPlugin } from 'briefing-plugin-sdk/testing'
+
 import manifest from '../plugin-manifest.json'
 import Plugin from './index-client'
 

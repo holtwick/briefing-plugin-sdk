@@ -1,5 +1,6 @@
 import { setupTestPlugin } from 'briefing-plugin-sdk/testing'
 import { describe, expect, it } from 'vitest'
+
 import manifest from '../plugin-manifest.json'
 import Plugin from './index-client'
 
@@ -18,9 +19,13 @@ describe('plugin', () => {
 
   it('parses its config', async () => {
     expect((await setupTestPlugin(Plugin, { manifest })).config).toEqual({ step: 1 })
-    expect((await setupTestPlugin(Plugin, {
-      manifest,
-      config: { step: '5' },
-    })).config).toEqual({ step: 5 })
+    expect(
+      (
+        await setupTestPlugin(Plugin, {
+          manifest,
+          config: { step: '5' },
+        })
+      ).config,
+    ).toEqual({ step: 5 })
   })
 })

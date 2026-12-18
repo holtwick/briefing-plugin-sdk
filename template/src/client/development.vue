@@ -2,8 +2,10 @@
 // Only for `npm run dev`: shows the plugin's component standalone, with a
 // stand-in for the app context Briefing provides. Not part of the build.
 import { provide, reactive } from 'vue'
+
 import { pluginName } from '@/_types'
 import messages from '@/locales/en.json'
+
 import Presentation from './presentation.vue'
 
 import './development.css'
@@ -19,9 +21,10 @@ provide('app', {
   },
   state: {
     sync: {
-      getMO: (id: string, initial: object) => (objects[id] ??= {
-        value: reactive(initial),
-      }),
+      getMO: (id: string, initial: object) =>
+        (objects[id] ??= {
+          value: reactive(initial),
+        }),
     },
   },
 })
