@@ -1,5 +1,5 @@
 import { App, Component, PropType, Raw, Ref, SlotsType } from "vue";
-import { Router } from "vue-router";
+import { NavigationGuardWithThis, NavigationHookAfter, RouteRecordRaw, Router } from "vue-router";
 import * as Y from "yjs";
 type LogLevel = number;
 declare const LogLevelAlias: Record<string, LogLevel>;
@@ -2577,7 +2577,25 @@ interface AppGlobalContext extends AppBaseContext {
     close: (id: string) => void;
   };
 }
-/** What a plugin's `setup(ctx)` receives */
+/**
+ * What a plugin's `setup(ctx)` receives: one context per plugin. Its
+ * methods (`addComponent`, `addShortcuts`, `notify`, `count`,
+ * `addLeaveGuard`, ...) act in the plugin's name - ids are prefixed with
+ * it, and what they add is removed with the plugin. That is why they are
+ * not on `AppGlobalContext`, the one object all plugins share and
+ * components get from `getAppContext()`. A component that needs one of
+ * them gets the function from `setup()` through a module of the plugin:
+ *
+ * @example
+ * ```ts
+ * // lib/notify.ts
+ * export const notify = shallowRef<(notice: AppNotice) => void>()
+ * // setup(ctx)
+ * notify.value = notice => void ctx.notify(notice)
+ * // a component
+ * notify.value?.({ id: 'done', title: app.i18n.t(`${pluginName}.done`) })
+ * ```
+ */
 interface AppPluginContext extends AppPluginBaseContext, AppGlobalContext {
   /** Show a Vue component at a placement (stage document, toolbar button, sidebar, settings panel, ...). Removed with the plugin */
   addComponent: (info: AppComponent) => void;
@@ -2618,7 +2636,8 @@ interface AppPluginContext extends AppPluginBaseContext, AppGlobalContext {
    * Show a short notice (toast) below the room's status pills: something
    * happened ("Time is up", "Anna left"), or needs a decision ("Camera
    * blocked - Try again"). Returns a function that closes it; notices of
-   * the plugin also close with it.
+   * the plugin also close with it. Only on the setup context, see
+   * `AppPluginContext` for calling it from a component.
    *
    * @example
    * ```ts
@@ -2658,6 +2677,59 @@ interface AppPluginContext extends AppPluginBaseContext, AppGlobalContext {
    * ```
    */
   addLeaveGuard: (reason: AppLeaveGuard) => () => void;
+  /**
+   * Add a page of the plugin to the router. Like `ctx.router.addRoute()`,
+   * but removed with the plugin (or by calling the returned function).
+   * Missing before 2026-12-18.
+   *
+   * @example
+   * ```ts
+   * ctx.addRoute({ path: '/_hello', name: pluginName, component: async () => import('./components/page.vue') })
+   * ```
+   */
+  addRoute: (route: RouteRecordRaw) => () => void;
+  /**
+   * A navigation guard, like `ctx.router.beforeEach()`, removed with the
+   * plugin (or by calling the returned function). Missing before 2026-12-18.
+   */
+  onBeforeRoute: (guard: NavigationGuardWithThis<undefined>) => () => void;
+  /**
+   * A hook after each navigation, like `ctx.router.afterEach()`, removed
+   * with the plugin (or by calling the returned function). Missing before
+   * 2026-12-18.
+   */
+  onAfterRoute: (hook: NavigationHookAfter) => () => void;
+  /**
+   * Run `fn` now and stop everything reactive it starts when the plugin is
+   * disposed: `watch()`, `watchEffect()`, `computed()` and composables
+   * (`useEventListener()`, `useStorage()` and the like of vueuse), which
+   * otherwise live for ever when called outside a component. Returns what
+   * `fn` returns. Only what `fn` starts before it returns counts: start
+   * watchers after an `await` in a `scope()` call of their own. Missing
+   * before 2026-12-18.
+   *
+   * @example
+   * ```ts
+   * const online = ctx.scope(() => {
+   *   const online = useOnline()
+   *   watch(online, value => log.info('online', value))
+   *   return online
+   * })
+   * ```
+   */
+  scope: <T>(fn: () => T) => T;
+  /**
+   * Publish something of the plugin in the app state (`ctx.state[key] =
+   * value`) and take it back when the plugin is disposed, unless somebody
+   * else has set another value since. Returns a function that takes it back
+   * now. Missing before 2026-12-18.
+   *
+   * @example
+   * ```ts
+   * ctx.setState('myApi', createMyApi())
+   * ```
+   */
+  setState: <K extends keyof AppState>(key: K, value: AppState[K]) => () => void;
 }
 /** What a plugin would lose if the page closed now, see `AppPluginContext.addLeaveGuard` */
 type AppLeaveGuard = () => string | undefined | false | null;
@@ -2840,7 +2912,13 @@ declare global {
     translator?: TranslatorApi;
   }
 }
-/** Get the app context from within a Vue component. Shortcut to the equivalent `inject` call, but with safety net. */
+/**
+ * Get the app context from within a Vue component. Shortcut to the
+ * equivalent `inject` call, but with safety net. It is the context all
+ * plugins share: `notify`, `addShortcuts`, `count` and `addLeaveGuard`
+ * belong to one plugin and are only on what its `setup(ctx)` gets, see
+ * `AppPluginContext`.
+ */
 declare function getAppContext(): AppGlobalContext | never;
 /**
  * The key to show after a menu entry doing the same as shortcut `id` (see

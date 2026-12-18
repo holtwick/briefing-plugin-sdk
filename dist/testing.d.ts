@@ -1,5 +1,5 @@
 import { At as PluginLocales, Ht as AppEmitter, J as AppPlugin, K as AppMenuSection, W as AppLeaveGuardEntry, Y as AppPluginContext, q as AppNotice, xt as AppShortcutEntry, z as AppComponent } from "./plugin-3dd5ef9b.js";
-import "vue-router";
+import { RouteRecordRaw } from "vue-router";
 export interface SetupTestPluginOptions {
   /** Raw config of the plugin, as an operator would set it; parsed with the plugin's `configSchema` */
   config?: Record<string, any>;
@@ -23,6 +23,8 @@ export interface TestPlugin {
   menus: AppMenuSection[];
   /** Keyboard shortcuts added with `ctx.addShortcuts()`; call `action()` or `hold.down()` to try them */
   shortcuts: AppShortcutEntry[];
+  /** Routes added with `ctx.addRoute()` and not removed since */
+  routes: RouteRecordRaw[];
   /** Leave guards added with `ctx.addLeaveGuard()` */
   leaveGuards: AppLeaveGuardEntry[];
   /** What the plugin's leave guards say right now */

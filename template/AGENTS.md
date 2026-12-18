@@ -14,6 +14,7 @@ Briefing (https://brie.fi) is an end-to-end encrypted video chat in the browser.
 8. Notices: show events ("Time is up", "Upload failed") with `ctx.notify({ id, mode, title, message, timeout })`, never a toast or floating box of your own; the app stacks them below the room's status pills. Something that lasts as long as a state (running, recording) is a `room-status` component with class `room-status-pill` instead.
 9. Problems the operator should know about but nobody reports ("the background map cannot be drawn: no WebGL") are counted with `ctx.count?.('<word>.<word>')` and listed under `counts` in `plugin-manifest.json` - the server takes no other keys. Only a number per day reaches the statistics, never details about the participant; no own reporting to a server, no Sentry.
 10. Settings of this device (last tool, colors, a picked option) go through `deviceStorage` from `briefing-plugin-sdk`, never `localStorage` directly: it follows the participant's "Remember on this device" and keeps nothing beyond the tab on a borrowed computer. With vueuse: `useStorage(key, initial, deviceStorage)`.
+11. Everything `setup()` starts ends with the plugin: Briefing disposes a plugin and sets it up again while the app runs (developer mode does that for every new build). What goes through `ctx` is removed for you: `addComponent`, `addMenuSection`, `addShortcuts`, `addLeaveGuard`, `notify`, `ctx.on`, `ctx.addRoute(route)`, `ctx.onBeforeRoute(guard)`/`ctx.onAfterRoute(hook)`, `ctx.scope(() => { watch(...); return useOnline() })` for watchers and composables outside a component (only what starts before the function returns) and `ctx.setState('myApi', api)` for something you publish in the app state. Everything else goes on `ctx.dispose`: `ctx.dispose.add(() => window.removeEventListener(...))`, `ctx.dispose.interval(fn, ms)`, resetting module variables you filled, closing workers and observers. Work in a room goes on the `dispose` that `appDidEnterRoom` hands you. Use `ctx.on(...)`, never `ctx.emitter.on(...)`. Components clean up in `onBeforeUnmount`.
 
 ## Skeleton
 
@@ -79,6 +80,80 @@ A room layout replaces the stage: `placement: 'stage-container'` with a unique `
 
 Extension points (augment in `_types.ts` with `declare global`): `AppConfig` (your config), `AppState` (shared app state), `AppEmitterFunctions` (events, prefix names with something unique).
 
+## Recipes
+
+**Context in components.** Components get `app` (`AppGlobalContext`) from `getAppContext()`, one object shared by all plugins. `ctx.notify`, `ctx.addShortcuts`, `ctx.count` and `ctx.addLeaveGuard` belong to your plugin (the app prefixes ids with its name and removes everything with it), so they exist only on the context `setup(ctx)` gets. Call them from `setup()` where you can. For a component, hand over just the function it needs through a module:
+
+```ts
+// src/lib/notify.ts
+import type { AppNotice } from 'briefing-plugin-sdk'
+import { shallowRef } from 'vue'
+export const notify = shallowRef<(notice: AppNotice) => void>()
+// index-client.ts, in setup():    notify.value = notice => void ctx.notify(notice)
+//                                 ctx.dispose.add(() => (notify.value = undefined))
+// a component:                    notify.value?.({ id: 'done', mode: 'warn', title: app.i18n.t(`${pluginName}.done`) })
+```
+
+**Own events.** Declare them in `_types.ts` with a plain name prefixed by your plugin (`countdownDone: (docId: string) => void` in `interface AppEmitterFunctions`), not a template literal type, and emit with `app.emitter.emit('countdownDone', docId)`.
+
+**Own peer id.** `app.state.room?.peerLocalId`. Peer ids of the others are the keys of `app.state.visitors`.
+
+**Only moderators may do X.** Hiding the controls (`app.state.moderation?.canEdit ?? true`) protects the UI only; any client can still write the shared object. To enforce it, write the field signed and check the author on receipt:
+
+```ts
+// writing (an action only moderators see)
+shared.value.run = await shared.signValue!(['run'], { endsAt, by: app.state.room?.peerLocalId })
+// receiving: only signed values whose signer may edit
+shared.setReceiveGuard?.(
+  createSyncGuard({
+    run: { type: 'string', signed: true, owner: v => parseRun(v)?.by },
+  }),
+)
+// and when showing it: ignore a value whose author fails app.state.moderation?.mayEdit(by)
+```
+
+`signValue(path, record)` returns the string to store in a `string` field. `owner` returns the peer id that must have signed it, `undefined` lets anybody who signs it through. Outside moderated rooms `mayEdit` is `true` for everybody.
+
+**Time.** There is no shared clock. Device clocks usually agree within a second, but can be off by minutes (peers up to 10 minutes apart still join). Share a point in time as epoch milliseconds (`endsAt`) and accept that; never share "seconds left" that every peer counts down on its own. Timers in a background tab run at most once a second or slower: compute what to show from `Date.now()` on each tick instead of counting ticks.
+
+**Lifecycle.** A stage document component is mounted while its document is open and unmounted when it closes or the participant leaves; it may also be mounted again when the stage layout changes. Clear intervals and listeners in `onBeforeUnmount`. A participant who joins later gets the shared state as it is now, so derive everything from it.
+
+**Shortcuts for a stage document.** Register in `setup()` with `scope: 'presentation'`; the component makes itself the key target (see `AppKeyTarget` in the .d.ts for the full snippet):
+
+```ts
+ctx.addShortcuts({
+  id: `${pluginName}.toggle`,
+  title: `${pluginName}.toggle`,
+  keys: 'Shift+T',
+  scope: 'presentation',
+  when: () => ctx.state.keyTarget?.plugin === pluginName,
+  action: () => ctx.state.keyTarget?.go('toggle'),
+})
+// component: markRaw({ plugin: pluginName, docId, ready: () => true, go: cmd => cmd === 'toggle' && doToggle() })
+```
+
+`go` gets the word your `action` passes. A binding without Mod, Ctrl or Alt counts as a single key, and the operator can switch those off; use one for convenience, not as the only way to an action.
+
+**A status pill.** Something that lasts (a running countdown) is a `room-status` component: one line, a `button` or `div` with class `room-status-pill`, rendering nothing while there is nothing to show.
+
+**Template.** The example (a counter) is meant to be replaced, including its keys and config in `index-client.spec.ts`. `src/client/development.vue` provides a stand-in `app` for `npm run standalone`; when your component uses more of `app` (emitter, room, keyTarget), extend the stand-in, otherwise only standalone mode breaks. That is why the template's component uses `inject('app')`; new components can use `getAppContext()` if they need no standalone mode.
+
+**Testing moderation.** `setupTestPlugin(Plugin, { manifest, state: { moderation: { canEdit: false, mayEdit: () => false, ... } as any } })`. What actually syncs between peers is only testable in Briefing: `npm run dev`, then **Offer in room** on beta.brie.fi to try it with a second browser.
+
+## What you can use
+
+The full list with one line per item is in `node_modules/briefing-plugin-sdk/README.md` ("What a plugin can do"); the TSDoc in `dist/*.d.ts` is the reference. Pick from these before you build something of your own:
+
+- Places (`addComponent`, `AppComponentPlacement`): `presentation` (stage document), `stage-container` (room layout), `stage-overlay`, `stage-tile`, `stage-tile-badge`, `room-status` (pill), `toolbar-left`/`-middle-left`/`-middle-right`/`-right`, `sidebar-right` (tab), `users-header`/`-item`/`-footer`, `settings`, `settings-call`, `lobby-form`, `welcome-middle`, `page-corner`, `bye`, `admin`, `admin-nav`, `app-addition`.
+- Menus (`addMenuSection`): `stage`, `camera`, `stage-tile`, `stage-doc`. Keys: `addShortcuts`. Notices: `notify`, `announce`. Before leaving: `addLeaveGuard`. Pages: `addRoute`, `onBeforeRoute`, `onAfterRoute`.
+- Shared state: `state.sync.getMO`/`getYDoc` with `documentSyncId`; `signValue`, `setReceiveGuard`, `createSyncGuard` for state only its owner may change.
+- Data: `state.openDataChannel`, `setupFileTransport` (files from tab to tab), `serveVirtualFile` (bytes as a URL).
+- Room: `state.visitors`, `state.people`, `state.speaker`, `state.moderation`, `state.stage`, `state.stageFiles`, `state.pointer` with `PointerLayer`, `state.transcriber`, `state.translator`.
+- Media: `state.media.manager` (`setVideoProcessor`, `setCaptureLimit`, `openUnprocessedAudio`, `setPlaybackMuted`), `StreamView`.
+- Settings: `configSchema` (instance), `deviceStorage` (this device), `ctx.i18n`, `ctx.count`.
+
+Not possible: server code, code from other hosts, sending room content to a server.
+
 ## Verify - always run before you finish
 
 ```sh
@@ -98,7 +173,7 @@ docker run -p 8080:8080 \
   -e AUTH=dev holtwick/briefing-pro
 ```
 
-Open http://localhost:8080, reload after each rebuild. Without Docker, `npm run dev` opens https://beta.brie.fi/_dev, where a person clicks **Load plugin** once (in Chrome, Edge or Firefox; Safari blocks the dev server, there the person picks `dist/` on the page); from then on each build loads by itself. An agent cannot do that click: run `npm run check` and leave the browser to the person (`BRIEFING_OPEN=0` keeps it closed). The admin area (`/_admin`, token from `AUTH`) shows why a plugin does not load. `--sourcemap` lets the browser's developer tools show your sources (breakpoints, readable stack traces); `localStorage.zeed = '*'` in the browser console, then reload, prints the `Logger` output. Note: `data/plugins/` and `APP__THIRD_PARTY_PLUGINS` need a Briefing release from October 2026 or later.
+Open http://localhost:8080, reload after each rebuild. Without Docker, `npm run dev` opens https://beta.brie.fi/_dev, where a person clicks **Load plugin** once (in Chrome, Edge or Firefox; Safari blocks the dev server, there the person picks `dist/` on the page); from then on each build replaces the running one by itself, without a page reload (rule 11 is what makes that clean). An agent cannot do that click: run `npm run check` and leave the browser to the person (`BRIEFING_OPEN=0` keeps it closed). The admin area (`/_admin`, token from `AUTH`) shows why a plugin does not load. `--sourcemap` lets the browser's developer tools show your sources (breakpoints, readable stack traces); `localStorage.zeed = '*'` in the browser console, then reload, prints the `Logger` output. Note: `data/plugins/` and `APP__THIRD_PARTY_PLUGINS` need a Briefing release from October 2026 or later.
 
 ## Responsibility
 
