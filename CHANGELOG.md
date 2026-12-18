@@ -2,6 +2,17 @@
 
 Versions follow semver: removing or renaming an export is a major version, adding one a minor version.
 
+## 0.3.0 - 2026-12-18
+
+- Fix: the dev server of `npm run dev` is reached at `http://127.0.0.1:5199` instead of `http://localhost:5199`. Firefox resolves `localhost` to `::1` first, where the server does not listen, so the developer page could not load the plugin there.
+- Dev server: every answer carries `Cross-Origin-Resource-Policy: same-origin`, so a foreign site cannot embed the build without CORS. The developer page reads with CORS and is not affected.
+- Docs (README, `AGENTS.md`, template): the dev server works in Chrome, Edge and Firefox; Safari and browsers on iPhone and iPad block it, there the developer page takes the `dist/` folder.
+- `npm create briefing-plugin <folder>`: the new package `create-briefing-plugin` (folder `create/` of the repository) hands over to `npx briefing-plugin-sdk create`, with any SDK from 0.2.0 on.
+- `MediaManager.setCaptureLimit(key, limit?)`: capture the camera with at most `limit` (`maxHeight`, `maxFrameRate`) while it is set under `key`; several keys at once, the strictest applies, a running camera takes it at once. Optional, missing before 2026-12-11.
+- `newLinkSecret(keyHash?, { quantum })`: a generated secret with the mark of a quantum-safe room.
+- `quantumSecret(base)`, `isQuantumSecret(secret)` and `QUANTUM_SECRET_MARK`: the mark of a quantum-safe room in its secret (`<random>.q`, before a moderator key hash), set by whoever makes the link and fixed with it.
+- `MediaManager.setVideoProcessor(processor, options?)` with `VideoProcessorOptions.maxCaptureHeight`: open the camera with at most that many rows while the processor is set, the chosen quality comes back when it is removed. Ignored before 2026-12-04. Event `appVideoSendFramerate(name, maxFramerate)`: the highest frame rate the receivers take of a local stream (`undefined` = full rate), for a plugin that processes the camera. Not emitted before 2026-12-04.
+
 ## 0.2.0 - 2026-11-30
 
 - Fix: a `presentation` component without `name` (as in the README and the template) showed in the stage menu but opened nothing. Its document type now defaults to the plugin's name.

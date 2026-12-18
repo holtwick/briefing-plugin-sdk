@@ -26,7 +26,7 @@ export declare const briefingSharedModules: string[];
  * Briefing instance. `vue`, `yjs` and `briefing-plugin-sdk` come from the app
  * and are never bundled. Only affects `vite build`.
  *
- * `vite build --watch` also serves `dist/` on `http://localhost:5199` and
+ * `vite build --watch` also serves `dist/` on `http://127.0.0.1:5199` and
  * opens the developer page of a Briefing instance (`/_dev`, default
  * beta.brie.fi), which loads the plugin into that browser and follows every
  * new build.

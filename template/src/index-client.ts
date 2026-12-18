@@ -1,5 +1,6 @@
 import type { AppPlugin, AppPluginContext } from 'briefing-plugin-sdk'
 import { defineAsyncComponent } from 'vue'
+
 import { configSchema, pluginName } from './_types'
 
 /**

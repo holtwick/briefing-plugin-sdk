@@ -1,4 +1,4 @@
-import { At as PluginLocales, J as AppPlugin, K as AppMenuSection, Vt as AppEmitter, W as AppLeaveGuardEntry, Y as AppPluginContext, q as AppNotice, xt as AppShortcutEntry, z as AppComponent } from "./plugin-Dw_dfwDV.js";
+import { At as PluginLocales, Ht as AppEmitter, J as AppPlugin, K as AppMenuSection, W as AppLeaveGuardEntry, Y as AppPluginContext, q as AppNotice, xt as AppShortcutEntry, z as AppComponent } from "./plugin-3dd5ef9b.js";
 import "vue-router";
 export interface SetupTestPluginOptions {
   /** Raw config of the plugin, as an operator would set it; parsed with the plugin's `configSchema` */

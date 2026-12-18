@@ -21,6 +21,7 @@ Briefing (https://brie.fi) is an end-to-end encrypted video chat in the browser.
 // src/index-client.ts
 import type { AppPlugin, AppPluginContext } from 'briefing-plugin-sdk'
 import { defineAsyncComponent } from 'vue'
+
 import { pluginName } from './_types'
 
 export default class implements AppPlugin {
@@ -69,8 +70,7 @@ A stage document that shows files declares them, so a file dropped on the room w
 
 ```ts
 const handed = app.state.stageFiles?.take(props.docId)
-if (handed)
-  doShareFile(handed)
+if (handed) doShareFile(handed)
 ```
 
 In a moderated room a stage document is read-only for participants and viewers: disable editing while `app.state.moderation?.canEdit ?? true` is `false` (missing means allowed).
@@ -98,7 +98,7 @@ docker run -p 8080:8080 \
   -e AUTH=dev holtwick/briefing-pro
 ```
 
-Open http://localhost:8080, reload after each rebuild. Without Docker, `npm run dev` opens https://beta.brie.fi/_dev, where a person clicks **Load plugin** once; from then on each build loads by itself. An agent cannot do that click: run `npm run check` and leave the browser to the person (`BRIEFING_OPEN=0` keeps it closed). The admin area (`/_admin`, token from `AUTH`) shows why a plugin does not load. `--sourcemap` lets the browser's developer tools show your sources (breakpoints, readable stack traces); `localStorage.zeed = '*'` in the browser console, then reload, prints the `Logger` output. Note: `data/plugins/` and `APP__THIRD_PARTY_PLUGINS` need a Briefing release from October 2026 or later.
+Open http://localhost:8080, reload after each rebuild. Without Docker, `npm run dev` opens https://beta.brie.fi/_dev, where a person clicks **Load plugin** once (in Chrome, Edge or Firefox; Safari blocks the dev server, there the person picks `dist/` on the page); from then on each build loads by itself. An agent cannot do that click: run `npm run check` and leave the browser to the person (`BRIEFING_OPEN=0` keeps it closed). The admin area (`/_admin`, token from `AUTH`) shows why a plugin does not load. `--sourcemap` lets the browser's developer tools show your sources (breakpoints, readable stack traces); `localStorage.zeed = '*'` in the browser console, then reload, prints the `Logger` output. Note: `data/plugins/` and `APP__THIRD_PARTY_PLUGINS` need a Briefing release from October 2026 or later.
 
 ## Responsibility
 

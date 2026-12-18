@@ -2,6 +2,7 @@
 import type { AppGlobalContext } from 'briefing-plugin-sdk'
 import { createSyncGuard, documentSyncId } from 'briefing-plugin-sdk'
 import { computed, inject, reactive } from 'vue'
+
 import { pluginName } from '@/_types'
 
 import './presentation.css'
@@ -21,9 +22,11 @@ const t = (key: string) => app?.i18n.t(`${pluginName}.${key}`) ?? key
 const shared = app?.state.sync?.getMO(documentSyncId(pluginName, props.docId), { count: 0 })
 // Anybody in the room can write the shared object: take only a whole number
 // as `count` from the others, nothing else (see README, receive guards)
-shared?.setReceiveGuard?.(createSyncGuard({
-  count: { type: 'number', integer: true },
-}))
+shared?.setReceiveGuard?.(
+  createSyncGuard({
+    count: { type: 'number', integer: true },
+  }),
+)
 const counter = shared?.value ?? reactive({ count: 0 })
 
 const step = app?.config[pluginName]?.step ?? 1
@@ -34,8 +37,7 @@ const step = app?.config[pluginName]?.step ?? 1
 const canEdit = computed(() => app?.state.moderation?.canEdit ?? true)
 
 function doIncrement() {
-  if (canEdit.value)
-    counter.count += step
+  if (canEdit.value) counter.count += step
 }
 </script>
 
