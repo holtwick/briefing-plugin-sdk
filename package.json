@@ -41,16 +41,16 @@
     "briefing-plugin-sdk": "./bin/briefing-plugin-sdk.mjs"
   },
   "files": [
+    "!template/.eslintcache",
+    "!template/dist",
+    "!template/node_modules",
     "AGENTS.md",
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
     "bin",
     "dist",
-    "template",
-    "!template/node_modules",
-    "!template/dist",
-    "!template/.eslintcache"
+    "template"
   ],
   "publishConfig": {
     "access": "public"

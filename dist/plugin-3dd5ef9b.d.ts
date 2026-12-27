@@ -4,7 +4,7 @@ import * as Y from "yjs";
 type LogLevel = number;
 declare const LogLevelAlias: Record<string, LogLevel>;
 type LogLevelAliasKey = keyof typeof LogLevelAlias;
-type LogLevelAliasType = number | boolean | LogLevelAliasKey;
+export type LogLevelAliasType = number | boolean | LogLevelAliasKey;
 interface LogMessage {
   level: LogLevel;
   name: string;
@@ -15,7 +15,7 @@ interface LogMessage {
 }
 type LogMessageCompact = [timestamp: number, level: LogLevel, name: string, ...messages: any[]];
 type LogHandler = (msg: LogMessage) => void;
-interface LoggerInterface {
+export interface LoggerInterface {
   (...messages: any[]): void;
   /** @deprecated use .level = LogLevel.off or LogLevel.all */
   active: boolean;
@@ -79,7 +79,7 @@ declare function useStringHashPool(): {
   stringForHash: (v: number) => string | undefined;
 };
 type UseStringHashPool = ReturnType<typeof useStringHashPool>;
-type DisposerFunction = () => any | Promise<any>;
+export type DisposerFunction = () => any | Promise<any>;
 declare global {
   interface SymbolConstructor {
     readonly dispose: unique symbol;
@@ -132,7 +132,7 @@ declare function useDisposeWithUtils(config?: string | UseDisposeConfig | Logger
   on: (emitter: any, eventName: string, fn: (ev?: any) => void, ...args: any[]) => DisposerFunction;
   once: (emitter: any, eventName: string, fn: (ev?: any) => void, ...args: any[]) => DisposerFunction;
 };
-type UseDisposeWithUtils = ReturnType<typeof useDisposeWithUtils>;
+export type UseDisposeWithUtils = ReturnType<typeof useDisposeWithUtils>;
 type EmitterHandler = (...objs: any[]) => void;
 declare type ListenerSignature<L> = { [E in keyof L]: (...args: any[]) => any; };
 declare interface DefaultListener {
@@ -408,7 +408,7 @@ interface SchemaTransformContext {
  * Core Type class for schema validation and type inference
  * Implements StandardSchemaV1 for cross-library compatibility
  */
-declare class Type<T = unknown> {
+export declare class Type<T = unknown> {
   readonly type: string;
   _default?: any;
   _optional?: boolean;
@@ -531,35 +531,35 @@ declare class Type<T = unknown> {
 /**
  * Type inference utility for extracting the TypeScript type from a schema Type
  */
-type Infer<T> = T extends Type<infer TT> ? TT : never;
+export type Infer<T> = T extends Type<infer TT> ? TT : never;
 /**
  * Creates a string type validator
  */
-declare function string(): Type<string>;
+export declare function string(): Type<string>;
 /**
  * Creates a number type validator
  */
-declare function number(): Type<number>;
+export declare function number(): Type<number>;
 /**
  * Creates an integer type validator
  */
-declare function int(): Type<number>;
+export declare function int(): Type<number>;
 /**
  * Creates a boolean type validator
  */
-declare function boolean(): Type<boolean>;
+export declare function boolean(): Type<boolean>;
 /**
  * Creates a none type validator (undefined | null)
  * Like undefined | null in TS and nil in Swift
  */
-declare function none(): Type<undefined>;
+export declare function none(): Type<undefined>;
 /**
  * Creates an any type validator that accepts any non-null value
  */
-declare function any<T = any>(): Type<T>;
-declare const float: typeof number;
-declare const double: typeof number;
-declare const real: typeof number;
+export declare function any<T = any>(): Type<T>;
+export declare const float: typeof number;
+export declare const double: typeof number;
+export declare const real: typeof number;
 /**
  * Utility type to make object properties optional if their value type includes undefined.
  * @category Schema
@@ -576,11 +576,11 @@ type TypeObject<T> = TypeObjectPretty<TypeObjectFixOptional<{ [K in keyof T]: In
 /**
  * Creates an object type validator with specified properties
  */
-declare function object<T>(tobj: T): Type<TypeObject<T>>;
+export declare function object<T>(tobj: T): Type<TypeObject<T>>;
 /**
  * Creates a record type validator (object with string keys and uniform value type)
  */
-declare function record<T extends Type>(valueType: T): Type<Record<string, Infer<T>>>;
+export declare function record<T extends Type>(valueType: T): Type<Record<string, Infer<T>>>;
 /**
  * Utility type for union of types.
  * @category Schema
@@ -589,7 +589,7 @@ type TypeUnion<T extends Type<any>[]> = { [K in keyof T]: T[K] extends Type<infe
 /**
  * Creates a union type validator (like `string | number | boolean`)
  */
-declare function union<T extends Type<any>[]>(options: T): Type<TypeUnion<T>>;
+export declare function union<T extends Type<any>[]>(options: T): Type<TypeUnion<T>>;
 /**
  * Utility type for literal types.
  * @category Schema
@@ -598,11 +598,11 @@ type TypeLiterals = string | number | bigint | boolean;
 /**
  * Creates a literal value validator
  */
-declare function literal<T extends TypeLiterals>(value: T): Type<T>;
+export declare function literal<T extends TypeLiterals>(value: T): Type<T>;
 /**
  * Creates a string literal union validator (like `"a" | "b" | "c"`)
  */
-declare function stringLiterals<const T extends readonly string[]>(values: T): Type<T[number]>;
+export declare function stringLiterals<const T extends readonly string[]>(values: T): Type<T[number]>;
 /**
  * Utility type for tuple types.
  * @category Schema
@@ -611,19 +611,19 @@ type TypeTuple<T extends readonly Type[]> = { -readonly [K in keyof T]: T[K] ext
 /**
  * Creates a tuple type validator with fixed length and types e.g. [string, number, boolean]
  */
-declare function tuple<const T extends readonly Type[]>(items: T): Type<TypeTuple<T>>;
+export declare function tuple<const T extends readonly Type[]>(items: T): Type<TypeTuple<T>>;
 /**
  * Creates an array type validator for a specific item type
  */
-declare function array<T>(itemType: Type<T>): Type<T[]>;
+export declare function array<T>(itemType: Type<T>): Type<T[]>;
 /**
  * Creates a regular function type validator
  */
-declare function func<TypeFuncArgs extends [Type<unknown>, ...Type<any>[]] | [], TypeFuncRet = Type, T = (...args: TypeTuple<TypeFuncArgs>) => Infer<TypeFuncRet>>(args: TypeFuncArgs, ret: TypeFuncRet): Type<T>;
+export declare function func<TypeFuncArgs extends [Type<unknown>, ...Type<any>[]] | [], TypeFuncRet = Type, T = (...args: TypeTuple<TypeFuncArgs>) => Infer<TypeFuncRet>>(args: TypeFuncArgs, ret: TypeFuncRet): Type<T>;
 /**
  * Creates an RPC function type validator that takes one argument and returns a promise
  */
-declare function rpc<TypeRpcInfo extends Type<unknown> | undefined = undefined, TypeRpcRet extends Type<unknown> = Type<void>, T = TypeRpcInfo extends undefined ? () => Infer<TypeRpcRet> : (info: Infer<TypeRpcInfo>) => Infer<TypeRpcRet> | Promise<Infer<TypeRpcRet>>>(info?: TypeRpcInfo, ret?: TypeRpcRet): Type<T>;
+export declare function rpc<TypeRpcInfo extends Type<unknown> | undefined = undefined, TypeRpcRet extends Type<unknown> = Type<void>, T = TypeRpcInfo extends undefined ? () => Infer<TypeRpcRet> : (info: Infer<TypeRpcInfo>) => Infer<TypeRpcRet> | Promise<Infer<TypeRpcRet>>>(info?: TypeRpcInfo, ret?: TypeRpcRet): Type<T>;
 interface TypeMeta {
   swiftName?: string;
   swiftProtocol?: string;
@@ -640,7 +640,7 @@ interface TypeMeta {
   envSkip?: boolean;
 }
 /** A named media stream of a peer, see `stream-names` */
-interface PeerStream {
+export interface PeerStream {
   name: string;
   stream: MediaStream;
 }
@@ -649,7 +649,7 @@ interface PeerStream {
  * `RTCRtpSender.setParameters` without renegotiation. Absent fields mean no
  * limit.
  */
-interface SendParameters {
+export interface SendParameters {
   /** Video only, `>= 1` */
   scaleResolutionDownBy?: number;
   /** Bits per second */
@@ -668,7 +668,7 @@ interface SendParameters {
  * What the browser reports about one RTP stream of a track, for diagnostics.
  * Counters only: rates come from two readings (`bytes`, `timestamp`).
  */
-interface TrackStats {
+export interface TrackStats {
   /** Stats id, the same RTP stream reads the same over several peers (LiveKit) */
   id: string;
   direction: 'in' | 'out';
@@ -708,9 +708,9 @@ interface TrackStats {
  * `direct` straight between the two (through NAT, found via STUN), `relay`
  * through a TURN server (on at least one end).
  */
-type ConnectionRoute = 'local' | 'direct' | 'relay';
+export type ConnectionRoute = 'local' | 'direct' | 'relay';
 /** Events of a `RoomVisitor` */
-interface RoomVisitorEvents {
+export interface RoomVisitorEvents {
   peerReady: () => void;
   peerSignal: (data: any) => void;
   peerStream: (stream?: MediaStream, name?: string) => void;
@@ -723,7 +723,7 @@ interface RoomVisitorEvents {
  * data exchange use `getRpc` or `getDataChannel` with a label prefixed by
  * the plugin name - never open other paths to peers.
  */
-interface RoomVisitor extends Emitter<RoomVisitorEvents> {
+export interface RoomVisitor extends Emitter<RoomVisitorEvents> {
   /** Chosen by the peer for the whole room session, stable across signaling reconnects. */
   readonly peerId: string;
   /** Shall we initiate connections? */
@@ -792,16 +792,16 @@ interface RoomVisitor extends Emitter<RoomVisitorEvents> {
   getTrackStats?: (track: MediaStreamTrack) => Promise<TrackStats[] | undefined>;
 }
 /** Admission state of the local participant */
-type RoomState = 'admin' | 'pending' | 'rejected' | 'accepted' | 'error';
+export type RoomState = 'admin' | 'pending' | 'rejected' | 'accepted' | 'error';
 /**
  * Why the peers inside a room refused us (`RoomState` `rejected`), if they
  * said: `outdated` - our version is too old for them, `clock` - our join
  * message was out of their time window (a device clock is off). Only told
  * to a joiner whose message decrypted, i.e. who knows the room secret.
  */
-type RoomRejectReason = 'outdated' | 'clock';
+export type RoomRejectReason = 'outdated' | 'clock';
 /** Events of a `Room`: `room.on('roomVisitorReady', visitor => ...)` */
-interface RoomEvents {
+export interface RoomEvents {
   /** Joined the room on the server */
   roomDidJoin: () => void;
   /** State of room changed, with the reason if the peers refused us */
@@ -836,7 +836,7 @@ type RoomSignaling = 'server' | 'direct';
  * else as last chosen in the lobby -, `chat`
  * is text only: no permission is asked, there is no lobby and no media.
  */
-type RoomMode = 'video' | 'chat';
+export type RoomMode = 'video' | 'chat';
 interface RoomEnterOptions {
   /** Default `server` */
   signaling?: RoomSignaling;
@@ -850,7 +850,7 @@ interface RoomEnterOptions {
   peerId?: string;
 }
 /** The room the local participant is in (`state.room`), an emitter of `RoomEvents` */
-interface Room extends Emitter<RoomEvents> {
+export interface Room extends Emitter<RoomEvents> {
   /** Room name as in the link. Never send it to the server, use `serverId` */
   readonly name: string;
   /** Room password, part of the end-to-end key. Never send it anywhere */
@@ -964,7 +964,7 @@ interface RoomManager {
   roomLeave: () => Promise<void>;
 }
 /** Events of a `PeerDataChannel` */
-interface PeerDataChannelEvents {
+export interface PeerDataChannelEvents {
   /** The channel to this visitor is open, frames can be sent */
   dataVisitorEnters: (visitor: RoomVisitor) => void;
   /** The channel to this visitor closed (visitor left or channel dropped) */
@@ -978,7 +978,7 @@ interface PeerDataChannelEvents {
  * to the plugin. Sending waits while a peer's buffer is full, frames arrive
  * in order. Open it with `state.openDataChannel(room, { name })`.
  */
-interface PeerDataChannel {
+export interface PeerDataChannel {
   emitter: Emitter<PeerDataChannelEvents>;
   /** Sends one frame; `false` if there is no open channel to the visitor (the frame is dropped) */
   send: (visitor: RoomVisitor, frame: Uint8Array) => Promise<boolean>;
@@ -1023,7 +1023,7 @@ interface PeerDataChannelOptions {
   };
 }
 /** Opens a `PeerDataChannel` in `room`, see `PeerDataChannelOptions` */
-type OpenPeerDataChannel = (room: Room, opt: PeerDataChannelOptions) => PeerDataChannel;
+export type OpenPeerDataChannel = (room: Room, opt: PeerDataChannelOptions) => PeerDataChannel;
 declare global {
   interface AppState {
     /**
@@ -1039,7 +1039,7 @@ declare global {
  * every change and `visible: false` when it stops showing the video (also on
  * unmount): the stream is then only sent at a minimal level.
  */
-interface VideoView {
+export interface VideoView {
   /** Identifies one rendering place, the same stream may be shown more than once */
   viewId: string;
   peerId: string;
@@ -1129,14 +1129,14 @@ declare global {
   }
 }
 /** The typed app-wide event bus, see `AppEmitterFunctions` */
-type AppEmitter = Emitter<AppEmitterFunctions>;
+export type AppEmitter = Emitter<AppEmitterFunctions>;
 /** Which local tracks to start */
-interface MediaStartOptions {
+export interface MediaStartOptions {
   audio?: boolean;
   video?: boolean;
 }
 /** A processed copy of the camera, see `VideoProcessor` */
-interface ProcessedVideoTrack {
+export interface ProcessedVideoTrack {
   /** Sent instead of the camera's track */
   track: MediaStreamTrack;
   /** Stops `track` and frees everything behind it; the camera's track stays */
@@ -1150,11 +1150,11 @@ interface ProcessedVideoTrack {
  * `fail()` when a running copy breaks: the camera's track is sent again
  * until the processor is set anew. Mute and unmute reach the copy too.
  */
-type VideoProcessor = (camera: MediaStreamTrack, context: {
+export type VideoProcessor = (camera: MediaStreamTrack, context: {
   fail: () => void;
 }) => Promise<ProcessedVideoTrack | undefined>;
 /** How the camera is opened while a `VideoProcessor` is set */
-interface VideoProcessorOptions {
+export interface VideoProcessorOptions {
   /**
    * Ask the camera for at most this many rows while the processor is set,
    * when the processor makes no use of more (a background effect sends at
@@ -1164,7 +1164,7 @@ interface VideoProcessorOptions {
   maxCaptureHeight?: number;
 }
 /** Controls the local camera and microphone (`state.media.manager`) */
-interface MediaManager {
+export interface MediaManager {
   /** Acquire what is asked for (default both); tracks already running are kept. */
   start: (options?: MediaStartOptions) => Promise<void>;
   stop: () => Promise<void>;
@@ -1231,7 +1231,7 @@ interface MediaManager {
  */
 type CameraFacing = 'user' | 'environment';
 /** A camera or microphone, see `MediaState.devices` */
-interface MediaManagerDeviceInfo {
+export interface MediaManagerDeviceInfo {
   readonly deviceId: string;
   readonly groupId: string;
   readonly title: string;
@@ -1243,7 +1243,7 @@ interface MediaManagerDeviceInfo {
   readonly facing?: CameraFacing;
 }
 /** Reactive state of the local camera and microphone (`state.media`) */
-interface MediaState {
+export interface MediaState {
   /** The user's wish to see the own camera mirrored; applies only to a camera not facing `environment` */
   readonly videoFlip: boolean;
   /** Where the running camera points, `undefined` if unknown */
@@ -1266,14 +1266,14 @@ interface MediaState {
  * read-only; `viewer`: watches and listens, sends neither camera,
  * microphone nor screen, no laser pointer.
  */
-type ModerationRole = 'moderator' | 'presenter' | 'participant' | 'viewer';
+export type ModerationRole = 'moderator' | 'presenter' | 'participant' | 'viewer';
 /**
  * Roles of the current room, set while the plugin `moderation` is active. A
  * role is a grant signed with the moderator key that every client checks
  * itself - the server never sees roles and cannot forge them. In an
  * unmoderated room `moderated` is `false` and everybody is a `participant`.
  */
-interface ModerationApi {
+export interface ModerationApi {
   /** The room link binds a moderator key, or the room is moderated for the running session (`session`) */
   readonly moderated: boolean;
   /** Moderated for the running session only, by a key somebody made while alone in the room; it ends when the room is empty */
@@ -1340,7 +1340,7 @@ declare global {
   }
 }
 /** What a participant currently sends; `false` = switched off or no device at all */
-interface PeopleMedia {
+export interface PeopleMedia {
   audio: boolean;
   video: boolean;
 }
@@ -1349,7 +1349,7 @@ interface PeopleMedia {
  * `users` while in a room): name, picture and what they send, by peer id.
  * The own peer id (`state.room.peerLocalId`) works too.
  */
-interface PeopleApi {
+export interface PeopleApi {
   /** Display name, unset while unnamed or not known yet */
   nameOf: (peerId?: string) => string | undefined;
   /** Profile picture as a checked, small `data:image/...` URL, safe for `src` */
@@ -1398,9 +1398,9 @@ interface PluginRegistryApi<Plugin extends PluginBase<any> = PluginBase<any>> {
   getPlugin: (name: string) => Plugin | undefined;
 }
 /** A message tree of one language, e.g. `{ title: 'Countdown', start: 'Start' }` */
-type LocaleMessages = Record<string, unknown>;
+export type LocaleMessages = Record<string, unknown>;
 /** Messages of one language, inline or loaded on demand (`() => import('./de.json')`) */
-type LocaleSource = LocaleMessages | (() => Promise<unknown>);
+export type LocaleSource = LocaleMessages | (() => Promise<unknown>);
 /**
  * Translations a plugin ships, by language. Either keyed by language code,
  * or straight from Vite's `import.meta.glob('./locales/*.json')` - the
@@ -1412,18 +1412,18 @@ type LocaleSource = LocaleMessages | (() => Promise<unknown>);
  * ctx.addLocaleMessages(import.meta.glob('./locales/*.json')) // loads only the languages in use
  * ```
  */
-type PluginLocales = Record<string, LocaleSource>;
+export type PluginLocales = Record<string, LocaleSource>;
 interface LoggingInfo {
   messages: LogMessageCompact[];
 }
-interface BriefingTypeMetaExtensions {
+export interface BriefingTypeMetaExtensions {
   shared?: boolean;
   multiline?: boolean;
   hide?: boolean;
   color?: boolean;
   secret?: boolean;
 }
-declare function pluginTypeMeta<T extends BriefingTypeMetaExtensions>(meta: T): T;
+export declare function pluginTypeMeta<T extends BriefingTypeMetaExtensions>(meta: T): T;
 interface TypeMeta extends BriefingTypeMetaExtensions {}
 declare global {
   /**
@@ -1432,7 +1432,7 @@ declare global {
    */
   interface AppConfig {}
 }
-type AppPluginContextApi = PluginRegistryApi<AppPluginBase>;
+export type AppPluginContextApi = PluginRegistryApi<AppPluginBase>;
 interface AppBaseContext<Config = AppConfig> {
   emitter: AppEmitter;
   config: Config;
@@ -1449,7 +1449,7 @@ interface AppPluginBaseContext<Config = AppConfig> extends AppBaseContext<Config
  * Base class of every Briefing plugin, see `PluginBase` for the members
  * (`name`, `requires`, `conflicts`, `configSchema`, `setup`, `sortWeight`).
  */
-declare abstract class AppPluginBase<Context = AppBaseContext> extends PluginBase<Context> {}
+export declare abstract class AppPluginBase<Context = AppBaseContext> extends PluginBase<Context> {}
 /**
  * Keyboard shortcuts, registered with `ctx.addShortcuts()` and dispatched by
  * the `shortcuts` plugin: one listener for the whole app, with the common
@@ -1457,7 +1457,7 @@ declare abstract class AppPluginBase<Context = AppBaseContext> extends PluginBas
  * detection, the `?` overview and optional own bindings per user.
  */
 /** Pressed and released: push-to-talk, hold-for-laser */
-interface AppShortcutHold {
+export interface AppShortcutHold {
   /** Key went down (once, auto-repeat is swallowed) */
   down: (event: KeyboardEvent) => void;
   /** Key went up - or the window lost focus or was hidden while it was down */
@@ -1473,7 +1473,7 @@ interface AppShortcutHold {
  * symbol, Space) is a "single key": the operator may turn all of those off
  * (`shortcuts.singleKeys`), so important actions should have a chord too.
  */
-interface AppShortcut {
+export interface AppShortcut {
   /** Stable id `<plugin>.<name>`, also the key of a user's own binding - never rename */
   id: string;
   /** What it does, as i18n key (shown in the overview) */
@@ -1533,7 +1533,7 @@ interface AppShortcut {
  * })
  * ```
  */
-interface AppKeyTarget {
+export interface AppKeyTarget {
   /** Name of the plugin whose document it is */
   plugin: string;
   /** The document (`docId` prop of the component) */
@@ -1544,14 +1544,14 @@ interface AppKeyTarget {
   go: (command: string) => void;
 }
 /** A registered shortcut, as kept in `AppGlobalContext.shortcuts` */
-interface AppShortcutEntry extends AppShortcut {
+export interface AppShortcutEntry extends AppShortcut {
   /** The keys, always as list */
   keys: string[];
   /** Name of the plugin that added it */
   pluginName: string;
 }
 /** Shortcuts as offered to menus (plugin `shortcuts`) */
-interface AppShortcutsApi {
+export interface AppShortcutsApi {
   /**
    * The key shown after a menu entry doing the same as shortcut `id`: the
    * shortest of its keys in effect (own bindings and `singleKeys` respected),
@@ -1576,7 +1576,7 @@ declare global {
  * field by Lamport time (`time`) with the author id (`cid`) as tiebreak.
  * `null` values delete, records merge recursively.
  */
-interface SyncChange {
+export interface SyncChange {
   /** Lamport time of the change */
   time: number;
   /** Author id - decides ties deterministically (smaller wins) */
@@ -1585,7 +1585,7 @@ interface SyncChange {
   data: any;
 }
 /** Where an update comes from, given by the connection it arrived on */
-interface SyncOrigin {
+export interface SyncOrigin {
   /** Peer id of the sender, as the connection knows it */
   peerId: string;
   /** The first message on this connection: the sender's full state (with what others wrote) */
@@ -1593,7 +1593,7 @@ interface SyncOrigin {
   /** Whether a peer is connected to us right now */
   isConnected?: (peerId: string) => boolean;
 }
-interface SyncGuardContext extends SyncOrigin {
+export interface SyncGuardContext extends SyncOrigin {
   /** The merged object before this update (read only) */
   state: Readonly<Record<string, any>>;
   /** Forget the local value and history at `path` before the update applies */
@@ -1629,13 +1629,13 @@ interface SyncGuardContext extends SyncOrigin {
  * (signature checks are); updates of one object still apply in order. See
  * `createSyncGuard` for the common cases.
  */
-type SyncReceiveGuard = (changes: SyncChange[], ctx: SyncGuardContext) => SyncChange[] | Promise<SyncChange[]>;
+export type SyncReceiveGuard = (changes: SyncChange[], ctx: SyncGuardContext) => SyncChange[] | Promise<SyncChange[]>;
 /**
  * A plain object shared by all participants of the room. Change
  * `value` like any reactive Vue object; changes travel to everyone and merge
  * per field (last writer wins).
  */
-interface SyncedObject<T extends object = object> {
+export interface SyncedObject<T extends object = object> {
   /** Reactive, shared state */
   readonly value: T;
   /** Stop syncing (also happens when the room ends) */
@@ -1682,7 +1682,7 @@ interface SyncedObject<T extends object = object> {
  * ydoc.getText('body') // for editors with Yjs bindings
  * ```
  */
-interface SyncApi {
+export interface SyncApi {
   /** Shared plain object `id`, created with `initial` if nobody has it yet */
   getMO: <T extends object = object>(id: string, initial: T) => SyncedObject<T>;
   /** Shared Yjs document `id`; `create` builds a custom `Y.Doc` on first use */
@@ -1719,7 +1719,7 @@ interface SyncApi {
   seed?: (id: string, snapshot: SyncSnapshot) => void;
 }
 /** One shared object of a `SyncSnapshot` */
-interface SyncSnapshotObject {
+export interface SyncSnapshotObject {
   /** Below the snapshot's id: `''` for the object itself, else what follows `<id>:` */
   key: string;
   kind: 'mo' | 'ydoc';
@@ -1727,7 +1727,7 @@ interface SyncSnapshotObject {
   data: unknown;
 }
 /** The content of a shared object and its children, see `SyncApi.snapshot` */
-interface SyncSnapshot {
+export interface SyncSnapshot {
   /** Room and id it was taken from: their signatures are scoped to them */
   room?: string;
   id?: string;
@@ -1736,9 +1736,9 @@ interface SyncSnapshot {
   objects: SyncSnapshotObject[];
 }
 /** Name of the default stage among the room layouts, see `AppState.stageLayout` */
-declare const STAGE_LAYOUT_DEFAULT = "stage";
+export declare const STAGE_LAYOUT_DEFAULT = "stage";
 /** A document open on the stage, see `StageApi.docs` */
-interface StageDocument {
+export interface StageDocument {
   id: string;
   /** Name of the `presentation` component showing it */
   type: string;
@@ -1776,7 +1776,7 @@ interface StageDocShape {
   extraHeight?: number;
 }
 /** How `StageApi.openDoc`/`prepareDoc` open a document */
-interface StageDocOpenOptions {
+export interface StageDocOpenOptions {
   /** Content to start with (`SyncApi.snapshot`), e.g. from the library */
   seed?: SyncSnapshot;
   /** Files for its component to take (`StageFilesApi.hand`) */
@@ -1788,7 +1788,7 @@ interface StageDocOpenOptions {
  * shows them with the `presentation` component named by `type`, which gets
  * the prop `docId`.
  */
-interface StageApi {
+export interface StageApi {
   /** Documents to show, in the order they were opened (moderation applied); empty outside a room */
   docs: StageDocument[];
   /** The local participant may close documents (always outside moderated rooms) */
@@ -1855,7 +1855,7 @@ interface StageApi {
  * document of a type that takes it; when several do, the participant
  * chooses. A file matches by extension or by MIME type.
  */
-interface AppDocumentFiles {
+export interface AppDocumentFiles {
   /** File name extensions, lower case and without the dot, e.g. `['gpx']` */
   extensions?: string[];
   /** MIME types, `video/*` for a whole group. Received files may carry no or a generic type: list the extensions too */
@@ -1894,13 +1894,13 @@ interface AppDocumentFiles {
   companions?: string[];
 }
 /** A file as far as matching goes: name, MIME type and size */
-interface StageFileInfo {
+export interface StageFileInfo {
   name: string;
   type?: string;
   size?: number;
 }
 /** How `StageFilesApi.open` opens a file */
-interface StageFileOpenOptions {
+export interface StageFileOpenOptions {
   /** Open as this document type without asking (one that takes the file) */
   type?: string;
   /**
@@ -1921,7 +1921,7 @@ interface StageFileOpenOptions {
  * document, offered next to the document types (`StageFilesApi.addTarget`),
  * e.g. the chat
  */
-interface StageFileTarget {
+export interface StageFileTarget {
   /** Unique among the targets */
   name: string;
   /** What taking the file does, as i18n key (e.g. "Send in the chat") */
@@ -1937,7 +1937,7 @@ interface StageFileTarget {
  * opened for with `take(docId)`; other plugins (e.g. the chat) offer
  * "Show on stage" for files `typesFor` knows.
  */
-interface StageFilesApi {
+export interface StageFilesApi {
   /** Names of the document types that show this file; empty if none, or if the participant may not open documents */
   typesFor: (file: StageFileInfo) => string[];
   /**
@@ -2003,7 +2003,7 @@ declare global {
  * plugin `speaker` (empty outside a room); other plugins read it, e.g. a
  * picture-in-picture view follows `active`, a layout lets speakers grow.
  */
-interface SpeakerState {
+export interface SpeakerState {
   /** Level 0..1 per peer id (own included), smoothed, in steps of 0.05 */
   level: Record<string, number>;
   /** Speaking per peer id (own included), without flicker on short sounds */
@@ -2032,14 +2032,14 @@ interface SpeakerState {
   talkTime: () => Record<string, number>;
 }
 /** A remote participant in `state.visitors`, keyed by peer id */
-interface RoomVisitorState {
+export interface RoomVisitorState {
   id: string;
   error?: string;
   visitor: Raw<RoomVisitor>;
   stream?: Raw<MediaStream>;
 }
 /** Which columns of the room are shown, see `AppState.panes` */
-interface RoomPanes {
+export interface RoomPanes {
   stage: boolean;
   chat: boolean;
 }
@@ -2217,7 +2217,7 @@ interface AppComponentBasic {
   files?: AppDocumentFiles;
 }
 /** A sidebar tab: needs a `name` and an icon as SVG source */
-interface AppComponentSidebar extends AppComponentBasic {
+export interface AppComponentSidebar extends AppComponentBasic {
   /** A tab in the sidebar (`sidebar-left` is unused) */
   placement: 'sidebar-left' | 'sidebar-right';
   name: string;
@@ -2409,9 +2409,9 @@ interface AppComponentSimple extends AppComponentBasic {
   'admin-nav';
 }
 /** A component a plugin adds with `ctx.addComponent()` */
-type AppComponent = AppComponentSimple | AppComponentSidebar;
+export type AppComponent = AppComponentSimple | AppComponentSidebar;
 /** One entry of a menu another plugin owns; compatible with `OuiMenuItem` */
-interface AppMenuItem {
+export interface AppMenuItem {
   title?: string;
   icon?: Component;
   checked?: boolean;
@@ -2437,7 +2437,7 @@ interface AppMenuItem {
  * separated (unless `joinPrevious`) and sorted by `sortWeight`. `items` is read whenever the menu
  * renders, so it may depend on reactive state.
  */
-interface AppMenuSection {
+export interface AppMenuSection {
   /**
    * - `stage` - the share menu of the stage (`stage` plugin): screens, documents, fullscreen
    * - `camera` - the camera menu (`media` plugin): toolbar button and lobby, below the cameras
@@ -2461,7 +2461,7 @@ interface AppMenuSection {
   joinPrevious?: boolean;
 }
 /** The tile a `stage-tile` or `stage-tile-badge` component decorates */
-interface StageTileItem {
+export interface StageTileItem {
   /** Id of the tile, stable while the stream is shown */
   id: string;
   /** What the tile shows; the tile placements see only `camera` and `screen` */
@@ -2476,7 +2476,7 @@ interface StageTileItem {
   streamName?: string;
 }
 /** Props of `stage-tile` and `stage-tile-badge` components */
-interface StageTileProps {
+export interface StageTileProps {
   item: StageTileItem;
   /**
    * The participant the tile belongs to: the remote peer id, or the own
@@ -2489,7 +2489,7 @@ interface StageTileProps {
   streamName?: string;
 }
 /** Props of `users-item` components: one person of the people list */
-interface UsersItemProps {
+export interface UsersItemProps {
   /**
    * The connections of this person: one peer id per tab or device (a user
    * with several tabs shows once). For the own row `state.room.peerLocalId`;
@@ -2508,7 +2508,7 @@ interface UsersItemProps {
  * Something that stays as long as a state lasts (a running timer, a
  * recording) belongs in a `room-status` pill instead.
  */
-interface AppNotice {
+export interface AppNotice {
   /**
    * Notifying again with the same id replaces the shown notice. Unique
    * within the plugin (the app prefixes it with the plugin's name)
@@ -2534,12 +2534,12 @@ interface AppNotice {
   onClose?: () => void;
 }
 /** Where a component is shown, see the comments on each value of `AppComponent['placement']` */
-type AppComponentPlacement = AppComponent['placement'];
+export type AppComponentPlacement = AppComponent['placement'];
 /**
  * The app as seen by plugins and their Vue components (`getAppContext()`).
  * Also available as `ctx` in `setup()`.
  */
-interface AppGlobalContext extends AppBaseContext {
+export interface AppGlobalContext extends AppBaseContext {
   /** The Vue app, e.g. to register global components */
   vue: App;
   router: Router;
@@ -2596,7 +2596,7 @@ interface AppGlobalContext extends AppBaseContext {
  * notify.value?.({ id: 'done', title: app.i18n.t(`${pluginName}.done`) })
  * ```
  */
-interface AppPluginContext extends AppPluginBaseContext, AppGlobalContext {
+export interface AppPluginContext extends AppPluginBaseContext, AppGlobalContext {
   /** Show a Vue component at a placement (stage document, toolbar button, sidebar, settings panel, ...). Removed with the plugin */
   addComponent: (info: AppComponent) => void;
   /** Add entries to a menu another plugin owns, e.g. the stage share menu */
@@ -2732,9 +2732,9 @@ interface AppPluginContext extends AppPluginBaseContext, AppGlobalContext {
   setState: <K extends keyof AppState>(key: K, value: AppState[K]) => () => void;
 }
 /** What a plugin would lose if the page closed now, see `AppPluginContext.addLeaveGuard` */
-type AppLeaveGuard = () => string | undefined | false | null;
+export type AppLeaveGuard = () => string | undefined | false | null;
 /** A registered leave guard */
-interface AppLeaveGuardEntry {
+export interface AppLeaveGuardEntry {
   pluginName: string;
   reason: AppLeaveGuard;
 }
@@ -2742,9 +2742,9 @@ interface AppLeaveGuardEntry {
  * Base class of a Briefing client plugin; a plugin module exports its class
  * as `default`. `implements AppPlugin` is enough, no runtime base needed.
  */
-declare abstract class AppPlugin extends AppPluginBase<AppPluginContext> {}
+export declare abstract class AppPlugin extends AppPluginBase<AppPluginContext> {}
 /** Briefing's `plugin-manifest.json`: the generic manifest with Briefing's `$schema` */
-declare const manifestSchema: Type<Omit<{
+export declare const manifestSchema: Type<Omit<{
   $schema?: string | undefined;
   url?: string | undefined;
   description?: string | undefined;
@@ -2773,7 +2773,7 @@ declare const manifestSchema: Type<Omit<{
  * The laser pointer (plugin `pointer`). Set while the plugin is active.
  * Plugins that show something to point at place a `PointerLayer` over it.
  */
-interface PointerApi {
+export interface PointerApi {
   /** Laser pointer switched on by this participant (stage menu, or `L` held) */
   active: boolean;
   /**
@@ -2792,16 +2792,16 @@ declare global {
   }
 }
 /** Where a speech-to-text engine stands, see `TranscriberApi.status` */
-type TranscriberStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type TranscriberStatus = 'idle' | 'loading' | 'ready' | 'error';
 /** What `TranscriberApi.transcribe` heard */
-interface TranscriberResult {
+export interface TranscriberResult {
   /** `''` when nothing intelligible was said */
   text: string;
   /** The language transcribed as (ISO 639-1): the one asked for, or the one detected */
   language?: string;
 }
 /** A speech model the participant may pick, see `TranscriberApi.models` */
-interface TranscriberModel {
+export interface TranscriberModel {
   id: string;
   /** Name and where it runs, e.g. "Parakeet TDT v3 (CPU)" */
   label: string;
@@ -2815,7 +2815,7 @@ interface TranscriberModel {
  * transcript"). The audio never leaves the browser: the engine and its model
  * load from the instance itself.
  */
-interface TranscriberApi {
+export interface TranscriberApi {
   /** Reactive. `loading` while the model is fetched and compiled */
   readonly status: TranscriberStatus;
   /** Reactive, `0..1` while `loading` (`undefined` when unknown) */
@@ -2870,9 +2870,9 @@ interface TranscriberApi {
   setModel?: (id?: string) => void;
 }
 /** Sample rate of the PCM passed to `TranscriberApi.transcribe` */
-declare const TRANSCRIBER_SAMPLE_RATE = 16000;
+export declare const TRANSCRIBER_SAMPLE_RATE = 16000;
 /** Longest utterance `transcribe` takes (the window of Whisper-like models) */
-declare const TRANSCRIBER_MAX_SECONDS = 28;
+export declare const TRANSCRIBER_MAX_SECONDS = 28;
 declare global {
   interface AppState {
     /** Speech to text in the browser, set while an engine plugin is active */
@@ -2880,7 +2880,7 @@ declare global {
   }
 }
 /** A language pair a translator offers (ISO 639-1) */
-interface TranslatorPair {
+export interface TranslatorPair {
   from: string;
   to: string;
 }
@@ -2891,7 +2891,7 @@ interface TranslatorPair {
  * leaves the browser: the engine and its models load from the instance
  * itself, one model per language pair, on first use.
  */
-interface TranslatorApi {
+export interface TranslatorApi {
   /** Reactive. `loading` while a pair's model is fetched and compiled */
   readonly status: TranscriberStatus;
   /** Reactive, `0..1` while `loading` (`undefined` when unknown) */
@@ -2919,39 +2919,39 @@ declare global {
  * belong to one plugin and are only on what its `setup(ctx)` gets, see
  * `AppPluginContext`.
  */
-declare function getAppContext(): AppGlobalContext | never;
+export declare function getAppContext(): AppGlobalContext | never;
 /**
  * The key to show after a menu entry doing the same as shortcut `id` (see
  * `AppShortcutsApi.keyFor`), for menus built as `OuiMenuItem` directly;
  * `undefined` without the plugin `shortcuts`.
  */
-declare function menuShortcut(app: Pick<AppGlobalContext, 'state'>, id: string | undefined): string | undefined;
+export declare function menuShortcut(app: Pick<AppGlobalContext, 'state'>, id: string | undefined): string | undefined;
 /**
  * A button's tooltip with the key of the shortcut doing the same appended,
  * `Microphone (M)`; just `text` while there is none (see `menuShortcut`).
  */
-declare function tooltipShortcut(app: Pick<AppGlobalContext, 'state'>, text: string, id: string | undefined): string;
+export declare function tooltipShortcut(app: Pick<AppGlobalContext, 'state'>, text: string, id: string | undefined): string;
 /**
  * Entries of all sections for a menu, separated by an empty entry; reactive
  * when used inside a `computed`. `shortcutId` is turned into the `shortcut`
  * to show.
  */
-declare function menuSectionItems(app: AppGlobalContext, placement: AppMenuSection['placement'], tile?: StageTileProps, doc?: StageDocument): AppMenuItem[];
+export declare function menuSectionItems(app: AppGlobalContext, placement: AppMenuSection['placement'], tile?: StageTileProps, doc?: StageDocument): AppMenuItem[];
 /** Vue computed list of components for a certain placement */
-declare function computedComponents(placement: AppComponentPlacement, orderby?: string[]): import("vue").ComputedRef<AppComponent[]>;
+export declare function computedComponents(placement: AppComponentPlacement, orderby?: string[]): import("vue").ComputedRef<AppComponent[]>;
 /**
  * The room layout to show among `layouts` (the `stage-container` components
  * of this room): the one named `chosen`, else the default stage, else the
  * first. So a layout whose plugin is off, or that does not show in this
  * room (`roomModes`, `visible`), falls back by itself.
  */
-declare function chooseStageLayout(layouts: AppComponent[], chosen?: string): AppComponent | undefined;
+export declare function chooseStageLayout(layouts: AppComponent[], chosen?: string): AppComponent | undefined;
 /** The room layouts of the current room (`stage-container`), e.g. for a choice in the settings */
-declare function computedStageLayouts(): import("vue").ComputedRef<AppComponent[]>;
+export declare function computedStageLayouts(): import("vue").ComputedRef<AppComponent[]>;
 /** The room layout to show now, following `state.stageLayout`, see `chooseStageLayout` */
-declare function computedStageLayout(): import("vue").ComputedRef<AppComponent | undefined>;
+export declare function computedStageLayout(): import("vue").ComputedRef<AppComponent | undefined>;
 /** What `useStorage` of vueuse and plain code need */
-interface DeviceStorageLike {
+export interface DeviceStorageLike {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
   removeItem: (key: string) => void;
@@ -2961,10 +2961,10 @@ interface DeviceStorageLike {
  * With vueuse: `useStorage(key, initial, deviceStorage)` instead of
  * `useLocalStorage(key, initial)`.
  */
-declare const deviceStorage: DeviceStorageLike;
+export declare const deviceStorage: DeviceStorageLike;
 /** Whether this device remembers settings beyond the tab (reactive) */
-declare const deviceRemembered: Readonly<Ref<boolean>>;
-interface FileTransportOptions {
+export declare const deviceRemembered: Readonly<Ref<boolean>>;
+export interface FileTransportOptions {
   /** How long a request may take before it fails, ms. Default 30 s */
   requestTimeout?: number;
   /** How long to wait for the channel to the sharing peer, ms. Default 15 s */
@@ -2994,7 +2994,7 @@ interface FileTransportOptions {
  * // Viewing: const bytes = await transport.fetchRange(owner, id, 0, 1024)
  * ```
  */
-declare function setupFileTransport(channel: PeerDataChannel, opt?: FileTransportOptions): {
+export declare function setupFileTransport(channel: PeerDataChannel, opt?: FileTransportOptions): {
   offer: (file: Blob) => string;
   withdraw: (id: string) => void;
   /** The file behind id `id`, if it is shared from this tab */
@@ -3023,9 +3023,9 @@ declare function setupFileTransport(channel: PeerDataChannel, opt?: FileTranspor
     once: (emitter: any, eventName: string, fn: (ev?: any) => void, ...args: any[]) => DisposerFunction;
   };
 };
-type FileTransport = ReturnType<typeof setupFileTransport>;
+export type FileTransport = ReturnType<typeof setupFileTransport>;
 /** Size in pixels */
-interface PointerSize {
+export interface PointerSize {
   width: number;
   height: number;
 }
@@ -3035,7 +3035,7 @@ interface PointerBox extends PointerSize {
   top: number;
 }
 /** How the content is fitted into its surface, as CSS `object-fit` */
-type PointerFit = 'contain' | 'cover' | 'fill';
+export type PointerFit = 'contain' | 'cover' | 'fill';
 /**
  * Laser pointer over a surface: place it as the last child of an element
  * with `position: relative` that shows the content (a video, a page). While
@@ -3057,7 +3057,7 @@ type PointerFit = 'contain' | 'cover' | 'fill';
  * Content coordinates are then 0..1 across that box, the same spot for
  * everybody even when each participant pans and zooms on their own.
  */
-declare const PointerLayer: import("vue").DefineComponent<import("vue").ExtractPropTypes<{
+export declare const PointerLayer: import("vue").DefineComponent<import("vue").ExtractPropTypes<{
   /**
    * What is pointed at, the same for every participant (e.g. the document
    * id, plus the page number for paged content). Pointers show only on
@@ -3138,14 +3138,14 @@ declare const PointerLayer: import("vue").DefineComponent<import("vue").ExtractP
     default: boolean;
   };
 }>> & Readonly<{}>, {
+  mirrored: boolean;
+  fit: PointerFit;
   media: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | null;
   contentSize: PointerSize;
-  fit: PointerFit;
   contentBox: PointerBox;
-  mirrored: boolean;
 }, {}, {}, {}, string, import("vue").ComponentProvideOptions, true, {}, any>;
 /** What the default slot of `StreamView` gets */
-interface StreamViewSlot {
+export interface StreamViewSlot {
   /** The video element, e.g. for `PointerLayer :media` */
   video?: HTMLVideoElement;
   /** The picture's track, e.g. for statistics */
@@ -3185,7 +3185,7 @@ interface StreamViewSlot {
  * </div>
  * ```
  */
-declare const StreamView: import("vue").DefineComponent<import("vue").ExtractPropTypes<{
+export declare const StreamView: import("vue").DefineComponent<import("vue").ExtractPropTypes<{
   stream: {
     type: PropType<MediaStream>;
     default: undefined;
@@ -3323,14 +3323,14 @@ declare const StreamView: import("vue").DefineComponent<import("vue").ExtractPro
     videoOff: boolean;
   }) => any) | undefined;
 }>, {
-  fit: "contain" | "cover";
-  mirrored: boolean;
   stream: MediaStream;
   viewId: string;
   peerId: string;
   isLocal: boolean;
   streamName: string;
   muted: boolean;
+  mirrored: boolean;
+  fit: "cover" | "contain";
   viewSize: number;
   videoClass: string;
   detached: boolean;
@@ -3338,11 +3338,11 @@ declare const StreamView: import("vue").DefineComponent<import("vue").ExtractPro
   default: StreamViewSlot;
 }>, {}, {}, string, import("vue").ComponentProvideOptions, true, {}, any>;
 /** Default longest string of a field taken from a peer (`createSyncGuard`) */
-declare const SYNC_GUARD_STRING_MAX = 4096;
+export declare const SYNC_GUARD_STRING_MAX = 4096;
 /** Default most entries of a map field (`createSyncGuard`) */
-declare const SYNC_GUARD_KEYS_MAX = 1000;
+export declare const SYNC_GUARD_KEYS_MAX = 1000;
 /** A field holding one string (often JSON); `null` removes it */
-interface SyncStringRule {
+export interface SyncStringRule {
   type: 'string';
   /** Longest value, default `SYNC_GUARD_STRING_MAX` */
   max?: number;
@@ -3367,7 +3367,7 @@ interface SyncStringRule {
   signed?: boolean;
 }
 /** A field holding a finite number within `min`..`max`; `null` removes it */
-interface SyncNumberRule {
+export interface SyncNumberRule {
   type: 'number';
   min?: number;
   max?: number;
@@ -3375,11 +3375,11 @@ interface SyncNumberRule {
   integer?: boolean;
 }
 /** A field holding `true` or `false`; `null` removes it */
-interface SyncBooleanRule {
+export interface SyncBooleanRule {
   type: 'boolean';
 }
 /** A field holding a record of string entries, e.g. one per peer; `null` removes an entry */
-interface SyncMapRule {
+export interface SyncMapRule {
   type: 'map';
   /** Which keys are valid */
   key?: (key: string) => boolean;
@@ -3394,8 +3394,8 @@ interface SyncMapRule {
    */
   byPeer?: boolean;
 }
-type SyncScalarRule = SyncStringRule | SyncNumberRule | SyncBooleanRule;
-type SyncFieldRule = SyncScalarRule | SyncMapRule;
+export type SyncScalarRule = SyncStringRule | SyncNumberRule | SyncBooleanRule;
+export type SyncFieldRule = SyncScalarRule | SyncMapRule;
 /**
  * A receive guard (`SyncedObject.setReceiveGuard`) from a description of
  * the fields: only the named top-level fields are taken, each with its
@@ -3417,5 +3417,5 @@ type SyncFieldRule = SyncScalarRule | SyncMapRule;
  * }))
  * ```
  */
-declare function createSyncGuard(fields: Record<string, SyncFieldRule>): SyncReceiveGuard;
-export { RoomPanes as $, PeerStream as $t, TranslatorPair as A, PluginLocales as At, AppComponentPlacement as B, VideoProcessor as Bt, computedStageLayout as C, union as Cn, AppShortcutsApi as Ct, tooltipShortcut as D, LoggerInterface as Dn, pluginTypeMeta as Dt, menuShortcut as E, LogLevelAliasType as En, BriefingTypeMetaExtensions as Et, TranscriberResult as F, MediaManager as Ft, AppMenuItem as G, PeerDataChannel as Gt, AppGlobalContext as H, AppEmitter as Ht, TranscriberStatus as I, MediaManagerDeviceInfo as It, AppPlugin as J, RoomEvents as Jt, AppMenuSection as K, PeerDataChannelEvents as Kt, PointerApi as L, MediaStartOptions as Lt, TRANSCRIBER_SAMPLE_RATE as M, PeopleMedia as Mt, TranscriberApi as N, ModerationApi as Nt, getAppContext as O, LocaleMessages as Ot, TranscriberModel as P, ModerationRole as Pt, UsersItemProps as Q, ConnectionRoute as Qt, manifestSchema as R, MediaState as Rt, computedComponents as S, tuple as Sn, AppShortcutHold as St, menuSectionItems as T, DisposerFunction as Tn, AppPluginContextApi as Tt, AppLeaveGuard as U, VideoView as Ut, AppComponentSidebar as V, VideoProcessorOptions as Vt, AppLeaveGuardEntry as W, OpenPeerDataChannel as Wt, StageTileItem as X, RoomRejectReason as Xt, AppPluginContext as Y, RoomMode as Yt, StageTileProps as Z, RoomState as Zt, setupFileTransport as _, real as _n, SyncSnapshotObject as _t, SyncMapRule as a, Type as an, StageFileTarget as at, deviceStorage as b, string as bn, AppShortcut as bt, SyncStringRule as c, boolean as cn, StageApi as ct, StreamViewSlot as d, func as dn, SyncApi as dt, RoomVisitor as en, RoomVisitorState as et, PointerLayer as f, int as fn, SyncChange as ft, FileTransportOptions as g, object as gn, SyncSnapshot as gt, FileTransport as h, number as hn, SyncReceiveGuard as ht, SyncFieldRule as i, Infer as in, StageFileOpenOptions as it, TRANSCRIBER_MAX_SECONDS as j, PeopleApi as jt, TranslatorApi as k, LocaleSource as kt, createSyncGuard as l, double as ln, StageDocOpenOptions as lt, PointerSize as m, none as mn, SyncOrigin as mt, SYNC_GUARD_STRING_MAX as n, SendParameters as nn, AppDocumentFiles as nt, SyncNumberRule as o, any as on, StageFilesApi as ot, PointerFit as p, literal as pn, SyncGuardContext as pt, AppNotice as q, Room as qt, SyncBooleanRule as r, TrackStats as rn, StageFileInfo as rt, SyncScalarRule as s, array as sn, STAGE_LAYOUT_DEFAULT as st, SYNC_GUARD_KEYS_MAX as t, RoomVisitorEvents as tn, SpeakerState as tt, StreamView as u, float as un, StageDocument as ut, DeviceStorageLike as v, record as vn, SyncedObject as vt, computedStageLayouts as w, UseDisposeWithUtils as wn, AppPluginBase as wt, chooseStageLayout as x, stringLiterals as xn, AppShortcutEntry as xt, deviceRemembered as y, rpc as yn, AppKeyTarget as yt, AppComponent as z, ProcessedVideoTrack as zt };
+export declare function createSyncGuard(fields: Record<string, SyncFieldRule>): SyncReceiveGuard;
+export {};
