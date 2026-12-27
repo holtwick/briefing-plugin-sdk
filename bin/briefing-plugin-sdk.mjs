@@ -106,4 +106,8 @@ Created ${displayName} (${pluginId}) in ${target}
 npm run dev builds the plugin on every change and opens the developer page
 of beta.brie.fi, which loads it into your browser (BRIEFING_URL=... for
 another instance).
+
+With a coding agent (Claude Code, Codex, Cursor, ...): open the folder in it
+and describe the plugin you want. AGENTS.md tells it the rules, what it can
+use and how to check its work (npm run check).
 `)

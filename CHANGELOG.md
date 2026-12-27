@@ -2,6 +2,17 @@
 
 Versions follow semver: removing or renaming an export is a major version, adding one a minor version.
 
+## Unreleased
+
+- Developer mode swaps each new build in without a page reload (Briefing from 2026-12-18 on): the running build is disposed and the new one set up, a call and the room's shared state stay. For an external plugin the `dispose` of `appWillEnterRoom`/`appDidEnterRoom` now ends with the plugin as well as with the room, and a plugin set up while a room is entered gets these events handed over.
+- README "Cleaning up" and rule 11 in `AGENTS.md`: everything `setup()` starts ends with the plugin, through the context or on `ctx.dispose`.
+- New on the context, each removed with the plugin (Briefing from 2026-12-18 on): `ctx.addRoute(route)`, `ctx.onBeforeRoute(guard)`, `ctx.onAfterRoute(hook)`, `ctx.scope(fn)` (runs `fn` in an effect scope that stops with the plugin, for `watch()` and composables outside a component) and `ctx.setState(key, value)` (publishes a value in the app state and takes it back).
+- `replaceRoute()` returns a function that puts the original route back.
+- `setupTestPlugin()`: `routes` lists what `ctx.addRoute()` added.
+- README: "What a plugin can do", every place for components and every capability with the export to look up. `AGENTS.md` has the same list in short, so a coding agent picks existing APIs before it builds its own.
+- `create` says how to go on with a coding agent.
+- `AGENTS.md`: recipes from a test with a coding agent: `notify` from a component (and in the TSDoc of `AppPluginContext` and `getAppContext` why it is on the setup context only), own events, the own peer id, actions only for moderators (signed value plus receive guard), times across devices, component lifecycle, shortcuts for a stage document, a status pill, the template's stand-in `app`, testing moderation.
+
 ## 0.3.0 - 2026-12-18
 
 - Fix: the dev server of `npm run dev` is reached at `http://127.0.0.1:5199` instead of `http://localhost:5199`. Firefox resolves `localhost` to `::1` first, where the server does not listen, so the developer page could not load the plugin there.
