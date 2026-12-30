@@ -44,6 +44,7 @@
     "!template/.eslintcache",
     "!template/dist",
     "!template/node_modules",
+    "!template/release",
     "AGENTS.md",
     "CHANGELOG.md",
     "LICENSE",
