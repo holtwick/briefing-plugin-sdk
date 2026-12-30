@@ -1,7 +1,7 @@
 {
   "name": "briefing-plugin-sdk",
   "type": "module",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Build plugins for Briefing, the secure video chat: plugin API, Vite preset and test helpers",
   "author": {
     "name": "Dirk Holtwick",
@@ -44,6 +44,7 @@
     "!template/.eslintcache",
     "!template/dist",
     "!template/node_modules",
+    "!template/release",
     "AGENTS.md",
     "CHANGELOG.md",
     "LICENSE",

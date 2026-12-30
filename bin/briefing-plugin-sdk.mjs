@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // npx briefing-plugin-sdk create <folder> [--id com.example.name] [--name "Name"]
+// npx briefing-plugin-sdk pack [folder] [--out release] [--tag v1.2.3] [--sourcemap]
 //
-// Makes a new plugin project from the template shipped with this package:
-// copies `template/`, gives it its own id and name, and points the SDK
-// dependency at this version.
+// `create` makes a new plugin project from the template shipped with this
+// package: copies `template/`, gives it its own id and name, and points the
+// SDK dependency at this version. `pack` makes the archive of a built plugin
+// (pack.mjs).
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+
+import { packPlugin } from './pack.mjs'
 
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
@@ -16,7 +20,8 @@ const TEMPLATE_NAME = 'My plugin'
 
 function usage(code = 1) {
   process.stdout.write(
-    `Usage: npx briefing-plugin-sdk create <folder> [--id com.example.name] [--name "Display name"]\n`,
+    `Usage: npx briefing-plugin-sdk create <folder> [--id com.example.name] [--name "Display name"]
+       npx briefing-plugin-sdk pack [folder] [--out release] [--tag v1.2.3] [--sourcemap]\n`,
   )
   process.exit(code)
 }
@@ -29,8 +34,30 @@ function option(args, name) {
   return value
 }
 
+function pack(args) {
+  const sourcemap = args.includes('--sourcemap')
+  if (sourcemap) args.splice(args.indexOf('--sourcemap'), 1)
+  for (const name of ['--out', '--tag']) {
+    // An empty tag would skip the check it is there for
+    if (args.includes(name) && !args[args.indexOf(name) + 1]) usage()
+  }
+  const out = option(args, '--out')
+  const tag = option(args, '--tag')
+  if (args.length > 1 || args[0]?.startsWith('-')) usage()
+  try {
+    const { file, sha256, size, skipped } = packPlugin({ folder: args[0], out, tag, sourcemap })
+    process.stdout.write(`${file} (${Math.ceil(size / 1024)} kB)\nsha256 ${sha256}\n`)
+    if (skipped.length) process.stdout.write(`${skipped.length} source map(s) left out, --sourcemap includes them\n`)
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
+    process.exit(1)
+  }
+  process.exit(0)
+}
+
 const args = process.argv.slice(2)
 if (args[0] === '--help' || args[0] === '-h') usage(0)
+if (args[0] === 'pack') pack(args.slice(1))
 if (args[0] !== 'create') usage()
 args.shift()
 const id = option(args, '--id')
@@ -63,7 +90,7 @@ if (existsSync(target) && readdirSync(target).length) {
 const template = join(pkgDir, 'template')
 cpSync(template, target, {
   recursive: true,
-  filter: src => !/[/\\](?:node_modules|dist|\.eslintcache)(?:[/\\]|$)/.test(src.slice(template.length)),
+  filter: src => !/[/\\](?:node_modules|dist|release|\.eslintcache)(?:[/\\]|$)/.test(src.slice(template.length)),
 })
 
 // Id and name everywhere the template has them
@@ -90,7 +117,7 @@ delete projectPkg.scripts['test:unit'] // only for our own CI, not for plugin au
 writeFileSync(projectPkgFile, `${JSON.stringify(projectPkg, null, 2)}\n`)
 
 // npm leaves dot files out of published packages
-writeFileSync(join(target, '.gitignore'), 'node_modules/\ndist/\n')
+writeFileSync(join(target, '.gitignore'), 'node_modules/\ndist/\nrelease/\n')
 const agents = join(pkgDir, 'AGENTS.md')
 if (existsSync(agents) && !existsSync(join(target, 'AGENTS.md'))) cpSync(agents, join(target, 'AGENTS.md'))
 if (!existsSync(join(target, 'CLAUDE.md')))

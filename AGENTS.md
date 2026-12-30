@@ -163,6 +163,8 @@ npm run check   # vue-tsc + vitest + vite build
 - Tests use `setupTestPlugin(Plugin, { manifest })` from `briefing-plugin-sdk/testing`: it runs `setup()` like the app, checks the manifest (and that `name` equals its `id`) and records components, menu sections and translations. Errors in `setup()` fail the test.
 - `vite build` writes `dist/` - the complete plugin folder, including the checked `plugin-manifest.json`. A manifest typo fails the build.
 
+- `npm run release` runs the check and writes `release/<id>-<version>.zip` plus its SHA-256, the archive an operator unpacks in `data/plugins/`. The version comes from `plugin-manifest.json`. Pushing a tag `v<version>` to GitHub makes a release with both files (`.github/workflows/release.yml`). Raise the version, tag or push only when the person asks for a release.
+
 ## Run it in Briefing
 
 ```sh
@@ -173,7 +175,7 @@ docker run -p 8080:8080 \
   -e AUTH=dev holtwick/briefing-pro
 ```
 
-Open http://localhost:8080, reload after each rebuild. Without Docker, `npm run dev` opens https://beta.brie.fi/_dev, where a person clicks **Load plugin** once (in Chrome, Edge or Firefox; Safari blocks the dev server, there the person picks `dist/` on the page); from then on each build replaces the running one by itself, without a page reload (rule 11 is what makes that clean). An agent cannot do that click: run `npm run check` and leave the browser to the person (`BRIEFING_OPEN=0` keeps it closed). The admin area (`/_admin`, token from `AUTH`) shows why a plugin does not load. `--sourcemap` lets the browser's developer tools show your sources (breakpoints, readable stack traces); `localStorage.zeed = '*'` in the browser console, then reload, prints the `Logger` output. Note: `data/plugins/` and `APP__THIRD_PARTY_PLUGINS` need a Briefing release from October 2026 or later.
+Open http://localhost:8080, reload after each rebuild. Without Docker, `npm run dev` opens https://beta.brie.fi/_dev, where a person clicks **Load plugin** once (in Chrome, Edge or Firefox; Safari blocks the dev server, there the person picks `dist/` on the page; an ad blocker such as uBlock Origin can block it too and has to be off for that page); from then on each build replaces the running one by itself, without a page reload (rule 11 is what makes that clean). An agent cannot do that click: run `npm run check` and leave the browser to the person (`BRIEFING_OPEN=0` keeps it closed). The admin area (`/_admin`, token from `AUTH`) shows why a plugin does not load. `--sourcemap` lets the browser's developer tools show your sources (breakpoints, readable stack traces); `localStorage.zeed = '*'` in the browser console, then reload, prints the `Logger` output. Note: `data/plugins/` and `APP__THIRD_PARTY_PLUGINS` need a Briefing release from October 2026 or later.
 
 ## Responsibility
 

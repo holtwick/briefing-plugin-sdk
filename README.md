@@ -256,7 +256,7 @@ Options: `entry` (default `src/index-client.ts`), `external` (more modules the a
 
 `npm run standalone` (`vite`) runs the plugin without Briefing, with your sources in the browser's developer tools.
 
-To see it inside Briefing without installing anything, run `npm run dev` (the template's `vite build --watch --sourcemap`): besides `dist/` it serves the build on `http://127.0.0.1:5199` (to that page only) and opens the developer page of beta.brie.fi (`/_dev`). One click on **Load plugin** runs it in your browser. Each new build then replaces the running one without a page reload: the old build is disposed, the new one set up, and a running call and the shared state of the room stay (see "Cleaning up"). Chrome and Firefox may ask once whether the page may access devices on your network: allow it. Safari and every browser on iPhone and iPad block the dev server as mixed content (plain http on an https page); there only the build folder works. Without the dev server, `/_dev` also takes a build folder (Chrome and Edge keep it and follow new builds; Firefox and Safari read it once). Developer mode needs a normal window (no private mode). It is for testing: a finished plugin is installed by the operator in `/plugins/<id>/` of the instance.
+To see it inside Briefing without installing anything, run `npm run dev` (the template's `vite build --watch --sourcemap`): besides `dist/` it serves the build on `http://127.0.0.1:5199` (to that page only) and opens the developer page of beta.brie.fi (`/_dev`). One click on **Load plugin** runs it in your browser. Each new build then replaces the running one without a page reload: the old build is disposed, the new one set up, and a running call and the shared state of the room stay (see "Cleaning up"). Chrome and Firefox may ask once whether the page may access devices on your network: allow it. An ad blocker such as uBlock Origin can block the dev server too: turn it off for this page. Safari and every browser on iPhone and iPad block the dev server as mixed content (plain http on an https page); there only the build folder works. Without the dev server, `/_dev` also takes a build folder (Chrome and Edge keep it and follow new builds; Firefox and Safari read it once). Developer mode needs a normal window (no private mode). It is for testing: a finished plugin is installed by the operator in `/plugins/<id>/` of the instance.
 
 For a full instance of your own, with the admin area and several participants, build into a local one and reload after each change:
 
@@ -291,6 +291,29 @@ it('adds a stage document', async () => {
 ```
 
 `setupTestPlugin` runs `setup()` the way the app does (real context class, config parsing, fresh event bus) and records components, menu sections, keyboard shortcuts (`shortcuts`, call their `action()` to try them), leave guards (`leaveGuards`, `leaveReasons()` says what they report right now) and translations. Errors of `setup()` fail the test. Further options: `state` (app state overrides), `activePlugins` (for `ctx.hasPlugin`). For components: `mount(Component, provideAppContext(ctx))` with `@vue/test-utils`.
+
+## Release
+
+```sh
+npm run release    # npm run check, then briefing-plugin-sdk pack
+```
+
+This writes two files to `release/`:
+
+- `<id>-<version>.zip` with the built plugin in a folder named like its id. The version is the one in `plugin-manifest.json`.
+- `<id>-<version>.zip.sha256`, the checksum. `shasum -a 256 -c <file>` in the download folder checks the archive against it.
+
+The operator unpacks the archive in `data/plugins/` of the instance and switches the plugin on with `APP__THIRD_PARTY_PLUGINS=true` and `APP__PLUGINS_ON=<id>`. For an update, delete the old folder first, the file names change with every build.
+
+On GitHub, the workflow `.github/workflows/release.yml` of the template does the same for every tag that starts with `v` and attaches both files to a release. It needs `package-lock.json` in the repository:
+
+```sh
+# "version" in plugin-manifest.json is 1.2.0 and committed
+git tag v1.2.0
+git push origin HEAD v1.2.0
+```
+
+`npx briefing-plugin-sdk pack [folder]` packs an existing build (default `dist`). It stops when `plugin-manifest.json` changed after the build. Options: `--out <folder>` (default `release`), `--tag <tag>` stops when the tag is not the version in the manifest, `--sourcemap` includes the `.map` files, which are left out otherwise.
 
 ## License
 

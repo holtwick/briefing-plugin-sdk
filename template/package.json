@@ -9,14 +9,15 @@
     "build": "vite build",
     "test": "vitest run",
     "type-check": "vue-tsc --noEmit",
-    "check": "vue-tsc --noEmit && vitest run && vite build"
+    "check": "vue-tsc --noEmit && vitest run && vite build",
+    "release": "npm run check && briefing-plugin-sdk pack"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
-    "briefing-plugin-sdk": "^0.3.0",
+    "briefing-plugin-sdk": "^0.4.0",
     "typescript": "^6.0.3",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "vue": "^3.5.48",
     "vue-tsc": "3.3.14"
